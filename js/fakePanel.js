@@ -21,8 +21,10 @@ const STYLE = `
 
 // キーボードは main.js がまとめて受け、このパネルの press() に渡す（パネルにつないだときもキーで遊べるように）
 export class FakePanel {
-  constructor(rootEl, pattern = 0) {
+  // onSound: パネルの代わりに声やチャイムを鳴らす係（音名を渡す）
+  constructor(rootEl, pattern = 0, { onSound = null } = {}) {
     this.pattern = pattern;
+    this.onSound = onSound;
     this.messageListeners = new Set();
     this.disconnectListeners = new Set();
     this.el = this.build(rootEl);
@@ -96,6 +98,7 @@ export class FakePanel {
         break;
       case 'SND':
         q('.snd').textContent = a[0] === 'STOP' ? '' : `♪ ${a[0]}`;
+        this.onSound?.(a[0]);
         break;
       default:
         break;

@@ -3,6 +3,7 @@
 import { View } from './world/view.js';
 import { Ambient } from './world/ambient.js';
 import { Bgm } from './world/bgm.js';
+import { PanelVoice } from './world/panelVoice.js';
 import { Director } from './director.js';
 import { checkStyleContract } from './world/contract.js';
 import { PanelLink, bleSupported } from './ble.js';
@@ -32,6 +33,7 @@ const saveSettings = () => localStorage.setItem(SETTINGS_KEY, JSON.stringify(set
 let audioCtx = null;
 let ambient = null;
 let bgm = null;
+let panelVoice = null;
 let sceneId = null;
 let panel = null;
 let view = null;
@@ -54,6 +56,7 @@ function ensureAudio() {
     ambient.setVolume(settings.volume);
     bgm = new Bgm(audioCtx);
     bgm.setVolume(settings.bgmVolume);
+    panelVoice = new PanelVoice(audioCtx);
   }
   audioCtx.resume();
 }
@@ -62,6 +65,7 @@ function teardown() {
   director?.stop();
   director = null;
   bgm?.stop();
+  panelVoice?.stop();
   view?.dispose();
   view = null;
   if (typeof offDisconnect === 'function') offDisconnect();
@@ -161,7 +165,10 @@ function setupStartScreen() {
 
   $('trial').addEventListener('click', () => whileBusy(['connect', 'trial'], async () => {
     ensureAudio();
-    panel = new FakePanel($('fakeRoot'), Number($('trialPattern').value));
+    const pattern = Number($('trialPattern').value);
+    panelVoice.unlock();
+    panelVoice.load(pattern);
+    panel = new FakePanel($('fakeRoot'), pattern, { onSound: (name) => panelVoice.play(name) });
     if (!(await begin(setNote))) {
       panel.dispose();
       panel = null;
