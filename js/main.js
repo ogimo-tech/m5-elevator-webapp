@@ -83,7 +83,7 @@ async function begin(note) {
   let hello;
   try {
     hello = await handshake(panel, 3000, {
-      onBusy: () => note('パネルが動いています。止まるまで待っています…'),
+      onBusy: () => note('パネルが動いています。止まるまで待っています…（起動直後なら、パネルの A/B/C でメーカーを選んでください）'),
     });
   } catch (err) {
     // 古い切断の知らせで画面が切り替わらないよう、先に外す

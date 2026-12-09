@@ -34,5 +34,12 @@ export async function handshake(panel, timeoutMs = 3000, { busyTimeoutMs = 60000
   panel.send('LINK', 1);
   await linkWait;
 
-  return { pattern: hello.pattern, floor: hello.floor, version: hello.version };
+  // 動作中（メーカー選びの途中や単体の移動中）に受けた柄と階は古いので、連動が始まってから取り直す
+  let info = hello;
+  if (hello.busy) {
+    const again = waitFor(panel, (m) => m.type === 'HELLO', timeoutMs);
+    panel.send('HELLO');
+    info = await again;
+  }
+  return { pattern: info.pattern, floor: info.floor, version: info.version };
 }
