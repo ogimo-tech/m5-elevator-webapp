@@ -14,7 +14,8 @@ const FLOOR_VOICES = new Set([1, 2, 3]);
 class Stopped extends Error {}
 
 export class Director {
-  constructor({ panel, view, scene, maker, sleep, rng = Math.random }) {
+  constructor({ panel, view, scene, maker, sleep, rng = Math.random, onSound = null }) {
+    this.onSound = onSound;
     this.panel = panel;
     this.view = view;
     this.scene = scene;
@@ -306,6 +307,8 @@ export class Director {
   send(cmd, ...args) {
     if (this.state === 'stopped') return;
     this.panel.send(cmd, ...args);
+    // パネルの声やチャイムの間、画面側の BGM を小さくするため
+    if (cmd === 'SND' && args[0] !== 'STOP') this.onSound?.(args[0], this.maker.soundMs[args[0]]);
   }
 
   flr(n) {

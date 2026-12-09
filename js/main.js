@@ -2,6 +2,7 @@
 // 確認用に ?view=hall|car&floor=<n>&pattern=<0-2> で場面を静止表示できる。
 import { View } from './world/view.js';
 import { Ambient } from './world/ambient.js';
+import { Bgm } from './world/bgm.js';
 import { Director } from './director.js';
 import { checkStyleContract } from './world/contract.js';
 import { PanelLink, bleSupported } from './ble.js';
@@ -12,7 +13,7 @@ import { SCENES, sceneById } from '../scenes/index.js';
 import { MAKERS, makerFor } from '../makers/index.js';
 
 const SETTINGS_KEY = 'elevator.settings';
-const DEFAULT_SETTINGS = { volume: 0.6, shake: true, sceneId: 'mansion', oneTouch: true };
+const DEFAULT_SETTINGS = { volume: 0.6, shake: true, sceneId: 'mansion', oneTouch: true, bgm: true, bgmVolume: 0.5 };
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('stage');
@@ -30,6 +31,8 @@ const saveSettings = () => localStorage.setItem(SETTINGS_KEY, JSON.stringify(set
 
 let audioCtx = null;
 let ambient = null;
+let bgm = null;
+let sceneId = null;
 let panel = null;
 let view = null;
 let director = null;
@@ -49,6 +52,8 @@ function ensureAudio() {
     audioCtx = new AudioContext();
     ambient = new Ambient(audioCtx);
     ambient.setVolume(settings.volume);
+    bgm = new Bgm(audioCtx);
+    bgm.setVolume(settings.bgmVolume);
   }
   audioCtx.resume();
 }
@@ -56,6 +61,7 @@ function ensureAudio() {
 function teardown() {
   director?.stop();
   director = null;
+  bgm?.stop();
   view?.dispose();
   view = null;
   if (typeof offDisconnect === 'function') offDisconnect();
@@ -87,10 +93,20 @@ async function begin(note) {
   const maker = makerFor(hello.pattern);
   teardown();
   view = new View(canvas, scene, maker, settings, ambient);
-  director = new Director({ panel, view, scene, maker, sleep: (ms) => new Promise((r) => setTimeout(r, ms)) });
+  director = new Director({
+    panel,
+    view,
+    scene,
+    maker,
+    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    onSound: (name, ms) => bgm?.duck(ms ?? 1500),
+  });
   director.start(hello);
+  sceneId = scene.id;
+  if (settings.bgm) bgm?.play(sceneId);
   offDisconnect = panel.onDisconnect(() => {
     director?.stop();
+    bgm?.stop();
     show('lost', true);
   });
   $('status').textContent = `${panel.name}・${maker.name}`;
@@ -195,6 +211,19 @@ function setupKeys() {
 function setupSettings() {
   $('volume').value = settings.volume;
   $('shake').checked = settings.shake;
+  $('bgmOn').checked = settings.bgm;
+  $('bgmVolume').value = settings.bgmVolume;
+  $('bgmOn').addEventListener('change', (e) => {
+    settings.bgm = e.target.checked;
+    saveSettings();
+    if (!settings.bgm) bgm?.stop();
+    else if (director) bgm?.play(sceneId);
+  });
+  $('bgmVolume').addEventListener('input', (e) => {
+    settings.bgmVolume = Number(e.target.value);
+    bgm?.setVolume(settings.bgmVolume);
+    saveSettings();
+  });
   $('oneTouchOn').checked = settings.oneTouch;
   $('oneTouchOn').addEventListener('change', (e) => {
     settings.oneTouch = e.target.checked;

@@ -377,3 +377,16 @@ test('今いる階を View に伝える（乗っている間は通る階ごと�
   await env.clock.advanceUntil(() => env.director.state === 'idle');
   assert.deepEqual(env.view.calls.filter((c) => c[0] === 'setHere').map((c) => c[1]), [1, 2, 3, 4]);
 });
+
+test('パネルの音を鳴らすたびに onSound で知らせる（STOP は知らせない）', async () => {
+  const clock = new FakeClock();
+  const panel = new FakePanel();
+  const view = new FakeView();
+  const heard = [];
+  const director = new Director({ panel, view, scene: mansion, maker: makerFor(0), sleep: clock.sleep, rng: fixedRng(CAR_AT_3),
+    onSound: (name, ms) => heard.push([name, ms]) });
+  director.start({ floor: 1 });
+  await rideUpWithA({ clock, panel, director });
+  assert.deepEqual(heard.slice(0, 2), [['UPCH', 2832], ['OPEN', 1492]]);
+  assert.ok(!heard.some(([n]) => n === 'STOP'));
+});
