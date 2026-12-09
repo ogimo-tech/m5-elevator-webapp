@@ -22,6 +22,7 @@ export function buildWorld(scene, maker) {
     car,
     outside,
     style,
+    hallStep: scene.hall.step,
     setHallFloor(n) {
       for (const child of [...hall.sceneryHolder.children]) {
         hall.sceneryHolder.remove(child);
@@ -31,6 +32,7 @@ export function buildWorld(scene, maker) {
       // 景色の側でエレベータの壁の色を決められる（駐車場はコンクリート色など）
       if (hall.wallMat) hall.wallMat.color.set(scenery.userData.wallColor ?? scene.hall.wall);
       hall.sceneryHolder.add(scenery);
+      this.hallStep = scenery.userData.step ?? byN.get(n)?.scenery.step ?? scene.hall.step;
     },
     setLit: kit.setLit,
     tick(dtMs, state) {

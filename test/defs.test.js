@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makerFor, MAKERS } from '../makers/index.js';
-import { validateScene, SCENES, sceneById } from '../scenes/index.js';
+import { validateScene, SCENES, sceneById, STEP_KINDS } from '../scenes/index.js';
 import mansion from '../scenes/mansion.js';
 
 const SOUND_NAMES = ['UPV', 'DNV', 'UPCH', 'DNCH', 'GOUP', 'GODN', 'OPEN', 'CLOSE', 'F1', 'F2', 'F3'];
@@ -60,5 +60,19 @@ test('validateScene は英数字以外の表示文字を拒否する', () => {
   for (const label of ['屋上', '1,2', 'B!']) {
     const bad = { ...mansion, floors: [...mansion.floors, { n: 21, label, name: 'x', scenery: { type: 'lounge' } }] };
     assert.throws(() => validateScene(bad), undefined, label);
+  }
+});
+
+test('足音の床の種類は決まった名前だけ使える', () => {
+  const bad = { ...mansion, floors: [...mansion.floors, { n: 21, label: '21', name: 'x', scenery: { type: 'lounge', step: 'mud' } }] };
+  assert.throws(() => validateScene(bad), /mud/);
+  assert.throws(() => validateScene({ ...mansion, car: { ...mansion.car, step: 'mud' } }), /mud/);
+  assert.throws(() => validateScene({ ...mansion, hall: { ...mansion.hall, step: 'mud' } }), /mud/);
+});
+
+test('どの光景も、かごと乗り場の足音の床を決めている', () => {
+  for (const s of SCENES) {
+    assert.ok(STEP_KINDS.includes(s.car.step), `${s.id} car.step`);
+    assert.ok(STEP_KINDS.includes(s.hall.step), `${s.id} hall.step`);
   }
 });

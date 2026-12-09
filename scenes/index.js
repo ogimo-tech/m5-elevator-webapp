@@ -9,6 +9,9 @@ import space from './space.js';
 
 export const STYLE_IDS = ['mansion', 'station', 'department', 'observation', 'space'];
 
+// 足音の床の種類（js/world/ambient.js の step が鳴らし分ける）
+export const STEP_KINDS = ['tile', 'carpet', 'glass', 'rubber', 'space'];
+
 // パネルの液晶とコマンドの枠で使える文字だけ（英数字と - で3文字まで）
 const LABEL_RE = /^[A-Za-z0-9-]{1,3}$/;
 
@@ -27,6 +30,11 @@ export function validateScene(def) {
       fail(`表示文字「${f.label}」は英数字1〜3文字にしてください`);
     }
     if (!f.scenery?.type) fail(`${f.label} の景色の種類がありません`);
+    if (f.scenery.step !== undefined && !STEP_KINDS.includes(f.scenery.step)) fail(`${f.label} の足音の床「${f.scenery.step}」がありません`);
+  }
+  for (const part of ['car', 'hall']) {
+    const kind = def[part]?.step;
+    if (!STEP_KINDS.includes(kind)) fail(`${part} の足音の床「${kind}」がありません`);
   }
   if (!def.floors.some((f) => f.n === def.baseFloor)) fail(`baseFloor ${def.baseFloor} が階の一覧にありません`);
 }

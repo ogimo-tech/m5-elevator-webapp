@@ -18,6 +18,8 @@ export default {
   doorOpenMs: 2200,
   doorCloseMs: 2600,
   floorHeight: 5.0,
-  car: { w: 1.8, d: 1.8, h: 2.4, doorW: 1.0, wall: '#dfe3e6', floor: '#50565c', ceiling: '#f3f4f2', trim: '#8c949b' },
-  hall: { wall: '#f1f2ee', floor: '#d6d7d4', frame: '#e4e7ea' },
+  car: { w: 1.8, d: 1.8, h: 2.4, doorW: 1.0, wall: '#dfe3e6', floor: '#50565c', ceiling: '#f3f4f2', trim: '#8c949b', step: 'rubber' },
+  hall: { wall: '#f1f2ee', floor: '#d6d7d4', frame: '#e4e7ea', step: 'tile' },
+  reward: 'chime',
+  passChime: true,
 };

@@ -32,7 +32,10 @@ function newLive(scene) {
   const altOf = altitudeMap(scene.floors.map((f, i) => ({ h: hs[i], alt: f.scenery.altM, rail: f.scenery.type !== 'stop' })), RAIL_K);
   const portAlt = (type) => scene.floors.find((f) => f.scenery.type === type)?.scenery.altM;
   const port = { terminal: portAlt('terminal'), skyport: portAlt('skyport'), station: portAlt('station') };
-  return { scene, hs, altOf, port, t: 0, phase: null, phaseT: 0, launchT: 0, sceneClock: 0, rideFrom: 0, lastH: null, hud: null, hall: null, out: null, scenery: null };
+  return {
+    scene, hs, altOf, port, t: 0, phase: null, phaseT: 0, launchT: 0, sceneClock: 0, rideFrom: 0, lastH: null, hud: null, hall: null, out: null, scenery: null,
+    showT: 0, arrived: false, topSeen: 0, sign: null, closeT: 0, goT: 0, count: null, countPop: 9, noteT: 9, noteDur: 3, lastA: null,
+  };
 }
 
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
@@ -1258,6 +1261,7 @@ function buildStation(kit, T, tex, hull) {
     g.add(m);
   }
   const st = { nextMeteor: 1, ufoT: -1, ufoWait: 6, satBT: 99, phase: null };
+  const topN = live.scene.floors[live.scene.floors.length - 1].n;
   return {
     group: g,
     update(t, L, dt, state, here) {
@@ -1268,11 +1272,15 @@ function buildStation(kit, T, tex, hull) {
       astro.group.rotation.set(Math.sin(t * 0.4) * 0.12, 0.63 + Math.sin(t * 0.23) * 0.2, Math.sin(t * 0.31) * 0.15);
       satA.position.set(((t * 2.2) % 200) - 100, 20, -78);
       satA.rotation.set(0.3, t * 0.15, 0.2);
+      // UFO が来るのは3回に1回（窓の主役が UFO の回）。乗っている間は、次に着く回で数える
+      const atTop = state.floor === topN && state.phase !== 'riding';
+      if (atTop) L.topSeen = state.visit;
+      const ufoDay = (atTop ? state.visit : L.topSeen + 1) % 3 === 1;
       if (state.phase !== st.phase) {
         st.phase = state.phase;
-        // 着いて扉が開くときに、乗り場の窓の外を人工衛星が横切る。降りてふり返るころに UFO が来る
+        // 着いて扉が開くときに、乗り場の窓の外を人工衛星が横切る。降りてふり返るころに UFO がこちら側へ回ってくる
         if (here && state.phase === 'arriving') { st.satBT = 0; st.nextMeteor = 1.2; }
-        if (here && state.phase === 'alighting' && st.ufoT < 0) st.ufoWait = 1.6;
+        if (here && state.phase === 'alighting' && st.ufoT < 0 && ufoDay) st.ufoWait = 2.4;
       }
       st.satBT += dt;
       const sb = st.satBT < 16 ? st.satBT : 16 + ((st.satBT - 16) % 40);
@@ -1305,7 +1313,7 @@ function buildStation(kit, T, tex, hull) {
       // UFO: 右の窓の外へ来て、ゆらゆら止まり、ぴゅーっと帰る
       if (st.ufoT < 0) {
         st.ufoWait -= dt;
-        if (here && st.ufoWait < 0 && state.phase !== 'arriving') st.ufoT = 0;
+        if (here && ufoDay && st.ufoWait < 0 && state.phase !== 'arriving') st.ufoT = 0;
       } else {
         st.ufoT += dt;
         const u = st.ufoT;
@@ -1741,6 +1749,27 @@ function makeHud(kit, scene) {
   return { tex, draw, hs: scene.floors.map((f) => heightOf(f.n, scene.floorHeight)) };
 }
 
+// かごの中に浮かぶ文字の板。中身が変わったときだけ描きなおす
+function makeBanner(kit, w, h, paint) {
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  const tex = new kit.THREE.CanvasTexture(canvas);
+  tex.colorSpace = kit.THREE.SRGBColorSpace;
+  let last = null;
+  return {
+    tex,
+    set(text) {
+      if (text === last) return;
+      last = text;
+      ctx.clearRect(0, 0, w, h);
+      paint(ctx, text);
+      tex.needsUpdate = true;
+    },
+  };
+}
+
 const SHORT_NAMES = { terminal: 'ちじょう', skyport: 'くものうえ', station: 'うちゅう' };
 
 // 行き先の小さな絵（操作盤と途中駅の看板で使う）。s は大きさの倍率（1 で半径 20 ほど）
@@ -1987,7 +2016,45 @@ function buildCar(kit, scene, maker) {
     group.add(holo);
   }
 
+  // 出発のカウントダウン（閉まる扉の丸窓のところ）と、節目のお知らせ（奥のガラスの上の方）
+  const kana = (px) => `bold ${px}px "Yu Gothic UI", "Meiryo", "Hiragino Sans", sans-serif`;
+  const count = makeBanner(kit, 128, 128, (ctx, text) => {
+    ctx.fillStyle = 'rgba(7,20,40,0.85)';
+    ctx.beginPath(); ctx.arc(64, 64, 60, 0, TAU); ctx.fill();
+    ctx.strokeStyle = C.cyan;
+    ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.arc(64, 64, 58, 0, TAU); ctx.stroke();
+    ctx.fillStyle = C.yellow;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = kana(92);
+    ctx.fillText(text, 64, 70);
+  });
+  const countMesh = T.quad(0.48, 0.48, new THREE.MeshBasicMaterial({ map: count.tex, transparent: true, depthWrite: false }), 0, kit.OPEN_H / 2 + 0.2, zi - 0.07, '-z');
+  const note = makeBanner(kit, 512, 128, (ctx, text) => {
+    ctx.fillStyle = 'rgba(7,20,40,0.85)';
+    ctx.beginPath(); ctx.roundRect(4, 4, 504, 120, 36); ctx.fill();
+    ctx.strokeStyle = C.cyan;
+    ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.roundRect(6, 6, 500, 116, 34); ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffffff';
+    let px = 60;
+    ctx.font = kana(px);
+    while (ctx.measureText(text).width > 440 && px > 24) ctx.font = kana((px -= 4));
+    ctx.fillText(text, 256, 68);
+  });
+  // 目から 0.6 m ほど。縦長の画面でも はみ出さない幅にする
+  const noteMesh = T.mesh(new THREE.PlaneGeometry(0.38, 0.095), new THREE.MeshBasicMaterial({ map: note.tex, transparent: true, depthWrite: false }), 0, 1.3, zs - R + 0.12);
+  for (const m of [countMesh, noteMesh]) {
+    m.renderOrder = 6;
+    m.visible = false;
+    group.add(m);
+  }
+
   live.hud = hud;
+  live.sign = { count, countMesh, note, noteMesh };
   return { group, doors, indicator, panel: { mesh: panel, buttons } };
 }
 
@@ -1995,7 +2062,6 @@ function buildCar(kit, scene, maker) {
 
 const LOOKS = {
   terminal: { wall: '#f3f0e8', floor: '#e2e6ea', accent: C.orange, board: ['▲ そらのぼり線 のりば', '10階ごとに停車 ・ 100 宇宙ステーション'] },
-  stop: { wall: '#eef3f8', floor: '#e1e8f0', accent: '#4fc3ff' },
   skyport: { wall: '#e8f3fc', floor: '#e4eef8', accent: C.pink, board: ['ここは 雲の上スカイポート', '高さ 12,000 m ・ そらのぼり線'] },
   station: { wall: '#e9eaf7', floor: '#dcdfee', accent: C.cyan, board: ['宇宙ステーション ほしのわ', '高さ 4,700 km ・ そらのぼり線'] },
 };
@@ -2088,7 +2154,7 @@ function terminalProps(kit, T, g) {
   const lamp = T.sph(0.04, T.glow(C.pink), 0, 1.02, 0, 8);
   bot.add(lamp);
   g.add(bot);
-  return (t, clock) => {
+  return ({ t, clock }) => {
     globe.rotation.y = t * 0.6;
     bead.position.y = 1.52 + ((t * 0.18) % 1) * 0.56;
     model.rotation.y = t * 0.5;
@@ -2159,7 +2225,7 @@ function skyportProps(kit, T, g) {
     bunch.push(b);
     g.add(b);
   });
-  return (t) => {
+  return ({ t }) => {
     mobile.rotation.y = t * 0.5;
     hang.forEach((it, i) => { it.rotation.x = Math.sin(t * 1.3 + i) * 0.12; });
     bunch.forEach((b, i) => {
@@ -2209,7 +2275,7 @@ function stationProps(kit, T, g) {
   add(bear, 2.0, 1.75, 5.9, 0.35);
   add(T.box(0.12, 0.17, 0.08, T.std(C.orange, 0.5)), -1.1, 2.0, 6.6, 0.9);
   add(T.mesh(new THREE.TorusGeometry(0.11, 0.045, 8, 18), T.std('#63c8eb', 0.4)), -0.6, 0.85, 6.9, 1.4);
-  return (t) => {
+  return ({ t }) => {
     globe.rotation.y = t * 0.5;
     moonlet.position.set(-2.0 + Math.cos(t * 0.9) * 0.5, 1.3 + Math.sin(t * 0.9) * 0.15, 5.6 + Math.sin(t * 0.9) * 0.5);
     for (const o of toys) {
@@ -2220,9 +2286,803 @@ function stationProps(kit, T, g) {
   };
 }
 
+// ───── 到着の主役（部屋の奥の窓の外へ来るもの） ─────
+// 景色の group の下に作る（階を変えるたびに作り直され、いない階の分は描かれない）。
+// 返す関数は毎フレーム S = { t, u, dt, state, hit } を受け取る。u は扉が開き始めてからの秒数（開く前は負）。
+// hit(秒) は着いたときの1回目だけ、その時刻をまたいだフレームで true（音を1度だけ鳴らすため）。
+// かごの中から扉ごしに見えるのは、窓の向こう 6 m で幅 ±4.5 m・高さ 0〜3.5 m ほど。
+// 見せ場は u = 1.5〜3.5 にそこへ来るようにし、そのあとは乗って行き先を選ぶ間も見えるのでくり返す
+
+const easeOut = (x) => 1 - (1 - clamp01(x)) ** 3;
+const bump = (x) => Math.sin(clamp01(x) * Math.PI);
+// 窓の前を横切る進み具合（-1〜1）。まん中でいちばん遅くなる
+const glide = (s) => {
+  const c = clamp01(s);
+  return 2 * c - 1 + (0.7 * Math.sin(TAU * c)) / Math.PI;
+};
+const chirp = (S, at, notes, opts) => {
+  if (S.hit(at)) S.state.sfx?.melody(notes, { gap: 0.12, dur: 0.3, peak: 0.02, ...opts });
+};
+
+// 小さな人形（気球やゴンドラのお客さん。-z を向く）。手を振る腕を返す
+function doll(T, color, skin = '#ffd9b0') {
+  const { THREE } = T;
+  const g = new THREE.Group();
+  const cloth = T.std(color, 0.7);
+  const face = T.std(skin, 0.7);
+  const dark = T.std('#22262e', 0.3);
+  const hat = T.mesh(new THREE.SphereGeometry(0.18, 12, 6, 0, TAU, 0, Math.PI / 2), cloth, 0, 0.5, 0.01);
+  const smile = T.mesh(new THREE.TorusGeometry(0.05, 0.012, 5, 10, Math.PI), dark, 0, 0.41, -0.158);
+  smile.rotation.z = Math.PI;
+  g.add(T.cyl(0.13, 0.16, 0.3, cloth, 0, 0.15, 0, 10), T.sph(0.17, face, 0, 0.45, 0, 12), hat, smile,
+    T.sph(0.025, dark, -0.06, 0.46, -0.157, 6), T.sph(0.025, dark, 0.06, 0.46, -0.157, 6));
+  const arm = new THREE.Group();
+  arm.add(T.cyl(0.035, 0.035, 0.26, cloth, 0, 0.13, 0, 6), T.sph(0.055, face, 0, 0.29, 0, 8));
+  arm.position.set(0.15, 0.24, 0);
+  arm.rotation.z = -2.5;
+  g.add(arm);
+  return { group: g, arm };
+}
+const wave = (arm, on, t, ph = 0) => { arm.rotation.z = on ? -0.5 + Math.sin(t * 9 + ph) * 0.5 : -2.5; };
+
+function meteor(T) {
+  const m = new T.THREE.Group();
+  m.add(T.box(1, 0.05, 0.05, T.add('#ffffff', 0.95), -0.5, 0, 0), T.box(1, 0.16, 0.16, T.add('#9bdcff', 0.3), -0.5, 0, 0), T.sph(0.1, T.add('#ffffff', 1), 0, 0, 0, 6));
+  m.visible = false;
+  return m;
+}
+
+// 10階: 窓のすぐ外を気球が下から上がってきて、かごの人形が手を振る
+function balloonVisitor(kit, T, g) {
+  const { THREE } = kit;
+  const b = new THREE.Group();
+  const env = T.mesh(stripedSphere(THREE, ['#ff5d5d', '#ffd84d', '#ffffff', '#63c8eb'], { seg: 12, rings: 9 }), T.std('#ffffff', 0.75, 0, { vertexColors: true }), 0, 2.45, 0);
+  env.scale.set(1.15, 1.3, 1.15);
+  const rope = T.std('#f6f7f9', 0.8);
+  b.add(env, T.cyl(0.6, 0.3, 0.55, T.std('#ff5d5d', 0.75), 0, 1.13, 0, 12));
+  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) b.add(T.rod([x * 0.27, 0.88, z * 0.27], [x * 0.33, 0.44, z * 0.33], 0.012, rope, 4));
+  b.add(T.box(0.72, 0.44, 0.72, T.std('#b17a45', 0.9), 0, 0.22, 0), T.box(0.78, 0.06, 0.78, T.std('#8a5a2e', 0.9), 0, 0.44, 0));
+  const flame = T.mesh(new THREE.ConeGeometry(0.12, 0.5, 8), T.add('#ffb347', 0.9), 0, 1.0, 0);
+  b.add(T.sph(0.07, T.glow('#ffb347'), 0, 0.78, 0, 8), flame);
+  const kid = doll(T, '#3f8fe0');
+  kid.group.position.set(-0.16, 0.3, -0.14);
+  const pal = doll(T, '#ff9d3c', '#c98f5a');
+  pal.group.position.set(0.2, 0.26, -0.1);
+  pal.group.scale.setScalar(0.85);
+  b.add(kid.group, pal.group);
+  g.add(b);
+  return (S) => {
+    const { u, t } = S;
+    const rise = u < 0 ? 0 : easeOut((u - 0.2) / 2.2);
+    b.position.set(0.9 + Math.sin(t * 0.21) * 0.5 * rise, 0.4 - 6.7 * (1 - rise) + Math.sin(t * 0.8) * 0.12, 11.5);
+    b.rotation.set(0, Math.sin(t * 0.3) * 0.25, Math.sin(t * 0.7) * 0.03);
+    flame.visible = rise < 0.98 || t % 5 < 0.8;
+    flame.scale.y = 0.8 + 0.4 * Math.sin(t * 31);
+    const waving = u > 1.6 && (u < 7 || u % 8 < 3.5);
+    wave(kid.arm, waving, t);
+    wave(pal.arm, waving, t, 1.5);
+    chirp(S, 2.0, [784, 988, 1175]);
+  };
+}
+
+function gondolaCar(T, color) {
+  const { THREE } = T;
+  const g = new THREE.Group();
+  const body = T.std(color, 0.5, 0.1);
+  const cream = T.std('#fff4dc', 0.6);
+  const metal = T.std('#5a6472', 0.4, 0.5);
+  g.add(T.box(1.5, 0.5, 0.9, body, 0, 0.25, 0), T.box(1.52, 0.1, 0.92, cream, 0, 0.42, 0), T.box(1.62, 0.1, 1.0, cream, 0, 1.1, 0), T.box(0.9, 0.08, 0.6, body, 0, 1.18, 0));
+  for (const x of [-0.71, 0.71]) for (const z of [-0.41, 0.41]) g.add(T.box(0.07, 0.6, 0.07, cream, x, 0.78, z));
+  g.add(T.box(0.06, 0.62, 0.06, metal, 0, 1.5, 0), T.box(0.6, 0.1, 0.12, metal, 0, 1.82, 0), T.sph(0.06, T.glow(C.yellow), 0, -0.03, -0.3, 8));
+  for (const x of [-0.22, 0.22]) {
+    const w = T.cyl(0.09, 0.09, 0.06, metal, x, 1.86, 0, 10);
+    w.rotation.x = Math.PI / 2;
+    g.add(w);
+  }
+  const a = doll(T, C.yellow);
+  a.group.position.set(-0.32, 0.36, -0.05);
+  const b = doll(T, '#7fd08a', '#c98f5a');
+  b.group.position.set(0.34, 0.34, -0.05);
+  b.group.scale.setScalar(0.9);
+  g.add(a.group, b.group);
+  // 綱にかかる車輪のところで揺らす
+  const hang = new THREE.Group();
+  g.position.y = -1.77;
+  hang.add(g);
+  return { hang, arms: [a.arm, b.arm] };
+}
+
+// 20階: ロープウェイのゴンドラが窓の前を通る（行きと帰りの2台）
+function gondolaVisitor(kit, T, g) {
+  const lines = [{ z: 13, y: 3.0, k: 0.045, color: '#e8463c', dir: 1 }, { z: 15, y: 3.5, k: -0.045, color: '#3f8fe0', dir: -1 }];
+  const P = 12;
+  const cars = lines.map((ln) => {
+    g.add(T.rod([-45, ln.y - 45 * ln.k, ln.z], [45, ln.y + 45 * ln.k, ln.z], 0.025, T.std('#3a4048', 0.5, 0.4), 5));
+    const c = gondolaCar(T, ln.color);
+    c.hang.scale.setScalar(1.25);
+    g.add(c.hang);
+    return c;
+  });
+  // 綱の行き先の山（窓の側には世界の山なみが無いので、ここに置く）
+  const { THREE } = kit;
+  const rock = T.std('#7fae8a', 1, 0, { flatShading: true, emissive: '#3d6650', emissiveIntensity: 0.5 });
+  const snow = T.std('#f2f6fb', 0.9, 0, { flatShading: true, emissive: '#9fb2c8', emissiveIntensity: 0.5 });
+  for (const [x, z, r, h] of [[-26, 62, 15, 10], [-9, 70, 19, 14], [13, 66, 16, 11], [30, 58, 13, 9], [-40, 54, 12, 8]]) {
+    g.add(T.mesh(new THREE.ConeGeometry(r, h, 7, 1), rock, x, h / 2 - 6, z), T.mesh(new THREE.ConeGeometry(r * 0.3, h * 0.3, 7, 1), snow, x, h * 0.86 - 6, z));
+  }
+  return (S) => {
+    const { u, t } = S;
+    cars.forEach((c, i) => {
+      const ln = lines[i];
+      const k = (Math.max(u, 0) + (i * P) / 2) % P;
+      const x = ln.dir * (k < 5.8 ? 10 * glide((k - 0.2) / 5.6) : 10 + (k - 5.8) * 1.5);
+      c.hang.position.set(x, ln.y + x * ln.k, ln.z);
+      c.hang.rotation.z = Math.sin(t * 1.7 + i * 2) * 0.04;
+      c.arms.forEach((arm, j) => wave(arm, Math.abs(x) < 4.5, t, j * 1.5));
+    });
+    chirp(S, 1.7, [1568, 1318.5], { gap: 0.18 });
+  };
+}
+
+// 30階: 窓のすぐ外の雲の海から「くものくじら」が顔を出して、潮をふく
+function whaleVisitor(kit, T, g) {
+  const { THREE } = kit;
+  const rnd = kit.seededRandom(30);
+  const bed = [];
+  for (let i = 0; i < 30; i++) bed.push([(rnd() * 2 - 1) * 15, -1.5 + rnd() * 0.7, 10.5 + rnd() * 26, 3.2 + rnd() * 3]);
+  g.add(puffs(kit, bed));
+  // 白い雲と空にまぎれないよう、体はうすい水色。背中のもこもこだけ白
+  const skin = T.std('#9ccbff', 0.9, 0, { emissive: '#3f6fa8', emissiveIntensity: 0.35 });
+  const white = T.std('#ffffff', 0.9, 0, { emissive: '#93a7c4', emissiveIntensity: 0.4 });
+  const dark = T.std('#27344a', 0.3);
+  const w = new THREE.Group();
+  const body = T.sph(1, skin, 0, 0, 0, 20);
+  body.scale.set(1.5, 1.15, 2.1);
+  const belly = T.sph(1, white, 0, -0.22, -0.12, 16);
+  belly.scale.set(1.4, 1.0, 1.95);
+  const smile = T.mesh(new THREE.TorusGeometry(0.4, 0.05, 6, 14, Math.PI), dark, 0, -0.02, -2.07);
+  smile.rotation.set(-0.22, 0, Math.PI);
+  w.add(body, belly, smile);
+  for (const [x, y, z, r] of [[0.5, 0.95, -0.3, 0.55], [-0.55, 0.9, 0.4, 0.6], [0.1, 1.0, 0.9, 0.5], [-0.2, 0.85, -1.0, 0.5]]) w.add(T.sph(r, white, x, y, z, 10));
+  const fins = [];
+  for (const s of [-1, 1]) {
+    w.add(T.sph(0.15, dark, s * 1.17, 0.26, -1.22, 10), T.sph(0.05, T.glow('#ffffff'), s * 1.21, 0.33, -1.33, 6), T.sph(0.2, T.std('#ffb3c7', 0.9), s * 1.1, -0.14, -1.32, 10));
+    const fin = T.sph(1, skin, s * 1.45, -0.45, -0.2, 10);
+    fin.scale.set(0.7, 0.14, 0.42);
+    fins.push(fin);
+    w.add(fin);
+  }
+  const tail = new THREE.Group();
+  const stalk = T.sph(1, skin, 0, 0, 0.3, 10);
+  stalk.scale.set(0.5, 0.45, 0.9);
+  tail.add(stalk);
+  for (const s of [-1, 1]) {
+    const fluke = T.sph(1, skin, s * 0.55, 0.3, 1.0, 10);
+    fluke.scale.set(0.62, 0.14, 0.4);
+    fluke.rotation.y = s * 0.5;
+    tail.add(fluke);
+  }
+  tail.position.set(0, 0.3, 1.9);
+  // 潮
+  const spout = new THREE.Group();
+  const column = T.cyl(0.1, 0.06, 1, white, 0, 0.5, 0, 8);
+  const drops = [];
+  for (let i = 0; i < 7; i++) {
+    const d = T.sph(1, white, 0, 0, 0, 8);
+    drops.push(d);
+    spout.add(d);
+  }
+  spout.add(column);
+  spout.position.set(0, 1.05, -0.55);
+  w.add(tail, spout);
+  w.scale.setScalar(1.05);
+  g.add(w);
+  return (S) => {
+    const { u, t } = S;
+    const k = u < 0 ? 0 : u % 13;
+    const up = easeOut((k - 0.3) / 1.7) * (1 - smooth(8.2, 10.2, k));
+    w.position.set(0.9, -3.4 + 4.5 * up + Math.sin(t * 1.1) * 0.06, 14.2);
+    w.rotation.set(0.55 * (1 - up) + Math.sin(t * 0.9) * 0.04, 0.35, Math.sin(t * 0.7) * 0.05);
+    tail.rotation.x = Math.sin(t * 2.2) * 0.25;
+    fins.forEach((f, i) => { f.rotation.z = (i ? -1 : 1) * (0.5 + Math.sin(t * 2.6) * 0.25); });
+    const blow = k > 2.0 && k < 4.8;
+    spout.visible = blow;
+    if (blow) {
+      column.scale.set(1, 0.9 + 0.2 * Math.sin(t * 20), 1);
+      drops.forEach((d, i) => {
+        const life = ((k - 2.0) * 1.3 + i / 7) % 1;
+        const a = i * 2.4;
+        d.position.set(Math.cos(a) * 0.6 * life, 0.9 + 2.2 * life - 1.9 * life * life, Math.sin(a) * 0.6 * life);
+        d.scale.setScalar(0.13 + 0.2 * Math.sin(life * Math.PI));
+      });
+    }
+    chirp(S, 2.0, [523.3, 659.3, 784, 1046.5], { gap: 0.07 });
+  };
+}
+
+// 40階: 飛行機が窓の近くを横切り、まん中でつばさを振る
+function jetVisitor(kit, T, g) {
+  const j = jet(T, C.orange);
+  const lamps = [T.sph(1.2, T.glow('#ff4d4d'), 1, -0.9, 18, 6), T.sph(1.2, T.glow('#7dff9a'), 1, -0.9, -18, 6)];
+  j.add(...lamps, T.box(20, 0.7, 0.1, T.std('#17375e', 0.2, 0.3), 1, 0.9, -1.88));
+  j.scale.setScalar(0.25);
+  const holder = new kit.THREE.Group();
+  holder.add(j);
+  g.add(holder);
+  return (S) => {
+    const { u, t } = S;
+    const k = u < 0 ? 0 : u % 12;
+    const x = k < 5.5 ? 13 * glide((k - 0.3) / 5.2) : 13 + (k - 5.5) * 16;
+    holder.position.set(x, 2.0 + Math.sin(k * 0.9) * 0.25, 19);
+    holder.rotation.x = k > 1.9 && k < 3.9 ? Math.sin((k - 1.9) * TAU) * 0.42 * bump((k - 1.9) / 2) : 0;
+    for (const l of lamps) l.visible = (t * 2) % 1 < 0.5;
+    chirp(S, 2.0, [987.8, 1318.5], { gap: 0.18 });
+  };
+}
+
+// 50階: 飛行船がぬっと現れて、窓の前をゆっくり横切る
+function airshipVisitor(kit, T, g) {
+  const ship = airship(T);
+  const lamp = T.sph(2.2, T.glow('#ff5a4a'), 34, 0, 0, 6);
+  ship.group.add(lamp);
+  ship.group.scale.setScalar(0.12);
+  g.add(ship.group);
+  return (S) => {
+    const { u, t } = S;
+    const k = u < 0 ? 0 : u % 40;
+    const x = k < 3 ? -9.5 + 9.5 * easeOut(k / 3) : k < 22 ? (k - 3) * 0.65 : -34 + (k - 22) * 1.36;
+    ship.group.position.set(x, 2.7 + Math.sin(t * 0.5) * 0.15, 24);
+    for (const p of ship.props) p.rotation.x = t * 14;
+    lamp.visible = (t * 1.2) % 1 < 0.5;
+    chirp(S, 1.4, [261.6, 329.6], { gap: 0.3, dur: 0.9, peak: 0.022, type: 'triangle' });
+  };
+}
+
+// 60階: 銀色の観測気球がゆっくり上がる。下の箱の灯りが かわりばんこに点滅する
+function probeVisitor(kit, T, g) {
+  const { THREE } = kit;
+  const p = new THREE.Group();
+  const silver = T.std('#e9eef5', 0.28, 0.35, { emissive: '#4c5a70' });
+  const white = T.std('#f6f7f9', 0.4, 0.1);
+  const env = T.sph(1, silver, 0, 3.15, 0, 20);
+  env.scale.set(0.95, 1.3, 0.95);
+  p.add(env, T.cyl(0.3, 0.06, 0.5, silver, 0, 1.72, 0, 12), T.cyl(0.008, 0.008, 0.75, white, 0, 1.12, 0, 4),
+    T.mesh(new THREE.ConeGeometry(0.28, 0.22, 10), T.std(C.orange, 0.6), 0, 1.25, 0),
+    T.box(0.56, 0.46, 0.5, white, 0, 0.5, 0), T.box(0.58, 0.08, 0.52, T.std(C.orange, 0.5), 0, 0.33, 0),
+    T.quad(0.4, 0.2, T.std('#0f2038', 0.2, 0.3), 0, 0.56, -0.252, '-z'), T.cyl(0.01, 0.01, 0.34, T.std(C.trim), 0.2, 0.9, 0.1, 5), T.sph(0.035, T.glow(C.pink), 0.2, 1.08, 0.1, 6));
+  const cell = T.std('#2a4fb0', 0.3, 0.3, { emissive: '#14307a' });
+  for (const s of [-1, 1]) p.add(T.box(0.34, 0.22, 0.02, cell, s * 0.47, 0.5, 0));
+  const eyes = [T.sph(0.035, T.glow(C.cyan), -0.09, 0.57, -0.255, 8), T.sph(0.035, T.glow(C.cyan), 0.09, 0.57, -0.255, 8)];
+  const lamps = [T.sph(0.06, T.glow('#ff5a4a'), -0.2, 0.78, -0.2, 8), T.sph(0.06, T.glow('#7dff9a'), 0.2, 0.78, -0.2, 8)];
+  p.add(...eyes, ...lamps);
+  p.scale.setScalar(1.05);
+  g.add(p);
+  return (S) => {
+    const { u, t } = S;
+    const k = u < 0 ? 0 : u % 30;
+    p.position.set(0.8 + Math.sin(t * 0.3) * 0.3, -4.6 + 4.7 * easeOut(k / 2.6) + Math.max(0, k - 2.6) * 0.1 + Math.max(0, k - 18) ** 2 * 0.09, 14.5);
+    p.rotation.y = Math.sin(t * 0.4) * 0.35;
+    const on = (t * 2.2) % 1 < 0.5;
+    lamps[0].visible = on;
+    lamps[1].visible = !on;
+    for (const e of eyes) e.visible = t % 3.1 > 0.12;
+    chirp(S, 2.3, [1568, 1568], { gap: 0.22, dur: 0.15, peak: 0.018 });
+  };
+}
+
+const AURORA_VERT = `
+uniform float uTime;
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  vec3 p = position;
+  p.z += sin(p.x * 0.35 + uTime * 0.6) * 1.2 + sin(p.x * 0.9 - uTime * 0.9) * 0.4;
+  p.y += sin(p.x * 0.5 + uTime * 0.4) * 0.35 * uv.y;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+}`;
+const AURORA_FRAG = `
+uniform float uTime;
+uniform float uShow;
+uniform vec3 uLow;
+uniform vec3 uHigh;
+varying vec2 vUv;
+void main() {
+  float rays = 0.55 + 0.45 * sin(vUv.x * 90.0 + sin(vUv.x * 13.0 + uTime * 0.7) * 3.0);
+  rays *= 0.7 + 0.3 * sin(vUv.x * 31.0 - uTime * 1.3);
+  float v = smoothstep(0.0, 0.1, vUv.y) * pow(1.0 - vUv.y, 1.5);
+  float edge = smoothstep(0.0, 0.08, vUv.x) * (1.0 - smoothstep(0.92, 1.0, vUv.x));
+  float reveal = smoothstep(0.0, 0.25, uShow * 1.25 - vUv.x);
+  float a = rays * v * edge * reveal * 0.62;
+  gl_FragColor = vec4(mix(uLow, uHigh, smoothstep(0.1, 0.8, vUv.y)) * a, a);
+}`;
+
+// 70階: オーロラのカーテンが左から広がり、流れ星が窓を横切る
+function auroraVisitor(kit, T, g) {
+  const { THREE } = kit;
+  const time = { value: 0 };
+  const show = { value: 0 };
+  for (const [x, y, z, ry, low, high] of [[0, 3.1, 26, 0, '#3dffa0', '#b06bff'], [4, 3.9, 34, 0.2, '#4fe0ff', '#ff6bd0'], [-5, 4.6, 44, -0.15, '#7dffb0', '#6b8cff']]) {
+    const m = T.mesh(new THREE.PlaneGeometry(38, 7, 48, 1), new THREE.ShaderMaterial({
+      uniforms: { uTime: time, uShow: show, uLow: { value: new THREE.Color(low) }, uHigh: { value: new THREE.Color(high) } },
+      vertexShader: AURORA_VERT, fragmentShader: AURORA_FRAG,
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+    }), x, y, z);
+    m.rotation.y = ry;
+    m.frustumCulled = false;
+    g.add(m);
+  }
+  const stars = [0, 1, 2].map(() => meteor(T));
+  g.add(...stars);
+  const first = [[-3, 4.2, 1], [3.5, 3.6, -1], [-1, 4.6, 1]];
+  const frac = (x) => x - Math.floor(x);
+  return (S) => {
+    const { u, t } = S;
+    time.value = t;
+    show.value = u < 0 ? 0 : easeOut((u - 0.2) / 2.4);
+    stars.forEach((m, j) => {
+      const since = u - [1.3, 2.5, 3.6][j];
+      const q = since % 4.4;
+      m.visible = since >= 0 && q < 0.8;
+      if (!m.visible) return;
+      const n = Math.floor(since / 4.4);
+      const r = n ? frac(Math.sin(n * 12.9898 + j * 78.233) * 43758.5453) : 0.5;
+      const [x0, y0, dir] = first[j];
+      const dx = dir * 11 * (n % 2 ? -1 : 1);
+      const dy = -4;
+      m.position.set(x0 + (r - 0.5) * 6 + dx * q, y0 + (r - 0.5) * 1.2 + dy * q, 22);
+      m.rotation.z = Math.atan2(dy, dx);
+      m.scale.set(3.5 * Math.sin((q / 0.8) * Math.PI) + 0.01, 1, 1);
+    });
+    chirp(S, 1.3, [2093, 1568], { gap: 0.08, dur: 0.25, peak: 0.015 });
+    chirp(S, 2.5, [2093, 1568], { gap: 0.08, dur: 0.25, peak: 0.015 });
+  };
+}
+
+// 80階: 人工衛星が近くを通り、まん中でパラボラの灯りを2回光らせる
+function satVisitor(kit, T, g) {
+  const { THREE } = kit;
+  const s = new THREE.Group();
+  const metal = T.std('#c9cfdd', 0.4, 0.4);
+  const cell = T.std('#2a4fb0', 0.3, 0.3, { emissive: '#14307a' });
+  const gold = T.std('#e8c860', 0.4, 0.6);
+  s.add(T.box(0.7, 0.7, 0.9, T.std('#e3b23c', 0.35, 0.4, { emissive: '#5a4410' })), T.cyl(0.015, 0.015, 0.5, metal, 0.2, 0.6, 0.2, 5), T.sph(0.05, T.glow('#ff5a4a'), 0.2, 0.87, 0.2, 6));
+  for (const d of [-1, 1]) {
+    s.add(T.box(0.5, 0.05, 0.05, metal, d * 0.6, 0, 0), T.box(1.9, 0.8, 0.04, cell, d * 1.8, 0, 0));
+    for (const x of [-0.48, 0, 0.48]) s.add(T.box(0.02, 0.8, 0.05, gold, d * (1.8 + x), 0, 0));
+  }
+  const head = new THREE.Group();
+  const dish = T.mesh(new THREE.SphereGeometry(0.55, 14, 6, 0, TAU, 0, 1.0), T.std('#f3f5f8', 0.4, 0.2, { side: THREE.DoubleSide }), 0, 0, -1.0);
+  dish.rotation.x = Math.PI / 2;
+  const lamp = T.sph(0.1, new THREE.MeshBasicMaterial({ color: '#6b5a2a' }), 0, 0, -0.9, 10);
+  const halo = T.sph(0.34, T.add('#fff2a8', 0.55), 0, 0, -0.9, 10);
+  head.add(dish, T.cyl(0.015, 0.015, 0.42, metal, 0, 0, -0.68, 5), lamp, halo);
+  head.children[1].rotation.x = Math.PI / 2;
+  head.rotation.x = -0.25;
+  s.add(head);
+  g.add(s);
+  return (S) => {
+    const { u, t } = S;
+    const k = u < 0 ? 0 : u % 14;
+    const x = k < 6.2 ? 8.5 * glide((k - 0.2) / 6) : 8.5 + (k - 6.2) * 1.2;
+    s.position.set(x, 1.9 + Math.sin(t * 0.6) * 0.1, 13.5);
+    s.rotation.set(0, Math.sin(t * 0.35) * 0.3, 0.12 + Math.sin(t * 0.25) * 0.06);
+    const on = (k > 2.4 && k < 2.8) || (k > 3.0 && k < 3.4);
+    lamp.material.color.set(on ? '#fff6a0' : '#6b5a2a');
+    halo.visible = on;
+    chirp(S, 2.4, [1760], { dur: 0.18 });
+    chirp(S, 3.0, [1760], { dur: 0.18 });
+  };
+}
+
+// 90階・100階: 宇宙飛行士が命づなで窓の外へ来て、窓をふいて手を振る（flag なら旗を振る）
+function astroVisitor(kit, T, g, tool = 'sponge') {
+  const { THREE } = kit;
+  const a = astronaut(T);
+  a.group.rotation.y = Math.PI;
+  if (tool === 'sponge') a.arm.add(T.box(0.2, 0.12, 0.07, T.std(C.yellow, 0.9), 0, 0.6, 0.06));
+  else a.arm.add(T.cyl(0.012, 0.012, 0.5, T.std(C.trim, 0.3, 0.5), 0, 0.75, 0, 5), T.box(0.3, 0.2, 0.012, T.std(C.pink, 0.6), 0.16, 0.9, 0), T.sph(0.04, T.glow(C.yellow), 0.16, 0.9, 0, 6));
+  const turn = new THREE.Group();
+  turn.add(a.group);
+  turn.scale.setScalar(1.15);
+  const line = T.cyl(0.012, 0.012, 1, T.std('#ffb347', 0.6), 0, 0, 0, 5);
+  const P0 = new THREE.Vector3(4.5, 4.4, 12.5);
+  const P1 = new THREE.Vector3(0.8, 1.3, 8.65);
+  const anchor = new THREE.Vector3(5.5, 6, 13);
+  const up = new THREE.Vector3(0, 1, 0);
+  const pos = new THREE.Vector3();
+  const d = new THREE.Vector3();
+  // ふいた所のきらきら（ガラスのすぐ外）
+  const shine = [[-0.55, 0.75], [-0.2, 0.9], [-0.42, 0.5]].map(([x, y]) => {
+    const m = T.mesh(new THREE.CircleGeometry(0.1, 4), T.add('#ffffff', 0.9), P1.x + x, P1.y + y, ROOM_DEPTH + 0.06);
+    m.visible = false;
+    return m;
+  });
+  g.add(turn, line, ...shine);
+  return (S, on = true) => {
+    turn.visible = on;
+    line.visible = on;
+    if (!on) {
+      for (const m of shine) m.visible = false;
+      return;
+    }
+    const { u, t } = S;
+    const inn = u < 0 ? 0 : easeOut((u - 0.2) / 1.8);
+    pos.lerpVectors(P0, P1, inn);
+    pos.x += Math.sin(t * 0.45) * 0.05 * inn;
+    pos.y += Math.sin(t * 0.7) * 0.06 * inn;
+    turn.position.copy(pos);
+    turn.rotation.set(Math.sin(t * 0.37) * 0.05, 0, (1 - inn) * 0.9 + Math.sin(t * 0.5) * 0.06);
+    // 着いたら2秒ふいて手を振る。そのあとも ときどき ふく
+    const w = u < 8 ? u - 1.9 : (u - 8) % 9;
+    const wiping = u > 1.9 && w < 1.8;
+    const waving = u > 1.9 && !wiping && w < (u < 8 ? 5 : 5.2);
+    a.arm.rotation.z = wiping ? -0.5 + 0.7 * Math.sin(w * 7.5) : waving ? -0.5 + Math.sin(t * 8) * 0.5 : -1.2 + Math.sin(t) * 0.1;
+    shine.forEach((m, i) => {
+      const q = (w - 0.4 - i * 0.45) / 0.7;
+      m.visible = tool === 'sponge' && wiping && q > 0 && q < 1;
+      m.scale.setScalar(bump(q) + 0.01);
+      m.rotation.z = t * 3;
+    });
+    d.set(pos.x, pos.y + 0.1, pos.z + 0.36);
+    line.position.copy(d).add(anchor).multiplyScalar(0.5);
+    d.sub(anchor);
+    const len = d.length();
+    line.scale.set(1, len, 1);
+    line.quaternion.setFromUnitVectors(up, d.divideScalar(len));
+    if (tool === 'sponge') chirp(S, 2.0, [1397, 1760, 1397, 1760], { gap: 0.2, dur: 0.1, peak: 0.015, type: 'triangle' });
+    else chirp(S, 2.0, [784, 1046.5, 1318.5]);
+  };
+}
+
+// 100階（1回目）: UFO が窓の前へ来て、宇宙人がおじぎをして、ぴゅーっと帰る
+function ufoVisitor(kit, T, g) {
+  const { THREE } = kit;
+  const s = ufo(T);
+  const green = T.std('#8fe36a', 0.6);
+  const hand = new THREE.Group();
+  hand.add(T.cyl(0.03, 0.03, 0.3, green, 0, 0.15, 0, 5), T.sph(0.07, green, 0, 0.32, 0, 6));
+  hand.position.set(0.36, 0.34, 0.12);
+  s.group.add(hand);
+  s.group.scale.setScalar(0.55);
+  g.add(s.group);
+  const P0 = new THREE.Vector3(-26, 15, 55);
+  const P1 = new THREE.Vector3(0.6, 1.9, 13.5);
+  const P2 = new THREE.Vector3(30, 22, 50);
+  return (S, on = true) => {
+    const { u, t } = S;
+    const k = u < 0 ? 0 : u % 15;
+    s.group.visible = on && k < 5.4;
+    if (!s.group.visible) return;
+    if (k < 4.4) s.group.position.lerpVectors(P0, P1, easeOut((k - 0.2) / 1.7));
+    else s.group.position.lerpVectors(P1, P2, (k - 4.4) ** 2);
+    s.group.position.y += Math.sin(t * 2.1) * 0.12;
+    // 宇宙人の顔（もとは +z 向き）をこちらへ向け、まん中でおじぎ
+    s.group.rotation.set(-0.4 * bump((k - 2.3) / 1.3), Math.PI + Math.sin(t * 1.3) * 0.4, Math.cos(t * 1.7) * 0.08);
+    hand.rotation.z = -0.4 + Math.sin(t * 9) * 0.45;
+    const blink = Math.floor(t * 4) % 2;
+    s.lights[0].color.set(blink ? C.yellow : C.pink);
+    s.lights[1].color.set(blink ? C.cyan : C.lime);
+    chirp(S, 1.9, [659.3, 784, 659.3, 987.8], { dur: 0.2, type: 'triangle' });
+  };
+}
+
+// 100階（3回目）: ほうき星が長い尾を引いて、窓をゆっくり横切る
+function cometVisitor(kit, T, g) {
+  const { THREE } = kit;
+  const c = new THREE.Group();
+  const head = T.sph(0.6, T.add('#ffffff', 1), 0, 0, 0, 12);
+  const sparks = [];
+  c.add(T.mesh(new THREE.ConeGeometry(1.2, 10, 14, 1, true), T.add('#7fd0ff', 0.3), 0, -5, 0), T.mesh(new THREE.ConeGeometry(0.55, 7, 12, 1, true), T.add('#ffffff', 0.4), 0, -3.5, 0),
+    head, T.sph(1.1, T.add('#9bdcff', 0.35), 0, 0, 0, 12));
+  for (let i = 0; i < 8; i++) {
+    const m = T.mesh(new THREE.CircleGeometry(0.13, 4), T.add('#fff6c0', 0.9), ((i * 37) % 10 - 4.5) * 0.11, -0.9 - i * 0.95, 0);
+    sparks.push(m);
+    c.add(m);
+  }
+  const A = new THREE.Vector3(-13, 6.2, 26);
+  const B = new THREE.Vector3(13, 0.9, 24);
+  // 円すいの軸（+y）を進む向きへ。先が頭、広がる方が後ろになる
+  c.rotation.z = Math.atan2(B.y - A.y, B.x - A.x) - Math.PI / 2;
+  g.add(c);
+  return (S, on = true) => {
+    const { u, t } = S;
+    const k = u < 0 ? 0 : u % 14;
+    c.visible = on && k < 10;
+    if (!c.visible) return;
+    c.position.lerpVectors(A, B, k < 6.3 ? (glide((k - 0.3) / 6) + 1) / 2 : 1 + (k - 6.3) * 0.25);
+    head.scale.setScalar(1 + 0.12 * Math.sin(t * 13));
+    sparks.forEach((m, i) => {
+      m.scale.setScalar(0.4 + 0.6 * Math.abs(Math.sin(t * 5 + i * 1.3)));
+      m.rotation.z = t * 2 + i;
+    });
+    chirp(S, 1.2, [2093, 1760, 1568, 1318.5], { gap: 0.09, peak: 0.015 });
+  };
+}
+
+// 100階は来るたびに主役を替える: UFO → 宇宙飛行士 → ほうき星
+function stationVisitors(kit, T, g) {
+  const acts = [ufoVisitor(kit, T, g), astroVisitor(kit, T, g, 'flag'), cometVisitor(kit, T, g)];
+  return (S) => {
+    const pick = (Math.max(1, S.state.visit) - 1) % acts.length;
+    acts.forEach((act, i) => act(S, i === pick));
+  };
+}
+
+// ───── 途中駅の部屋の主役（扉が開くと動く） ─────
+
+const HX = -1.75;
+const HZ = 5.7;
+
+// 10階: 箱から風船が ぽんぽんぽんと出てくる。かざぐるまが回る
+function roomBalloons(kit, T, g) {
+  const { THREE } = kit;
+  g.add(T.box(0.6, 0.5, 0.6, T.std('#b17a45', 0.9), HX, 0.25, HZ), T.box(0.66, 0.06, 0.66, T.std('#8a5a2e', 0.9), HX, 0.5, HZ));
+  const list = [C.pink, C.yellow, '#63c8eb'].map((c, i) => {
+    const b = new THREE.Group();
+    const len = 0.75 + i * 0.28;
+    const ball = T.sph(0.2, T.std(c, 0.35, 0.05), 0, len + 0.2, 0, 14);
+    ball.scale.y = 1.18;
+    b.add(T.cyl(0.005, 0.005, len, T.std('#ffffff'), 0, len / 2, 0, 4), ball, T.mesh(new THREE.ConeGeometry(0.04, 0.06, 6), T.std(c), 0, len - 0.02, 0));
+    b.position.set(HX + (i - 1) * 0.16, 0.5, HZ);
+    g.add(b);
+    return b;
+  });
+  const wheel = new THREE.Group();
+  [C.pink, C.yellow, '#63c8eb', C.lime].forEach((c, i) => {
+    const blade = T.mesh(new THREE.ConeGeometry(0.1, 0.32, 3), T.std(c, 0.5), 0.05, 0.16, 0);
+    blade.scale.z = 0.2;
+    const hub = new THREE.Group();
+    hub.add(blade);
+    hub.rotation.z = (i / 4) * TAU;
+    wheel.add(hub);
+  });
+  wheel.add(T.sph(0.04, T.std('#ffffff'), 0, 0, -0.02, 8));
+  wheel.position.set(1.75, 1.25, 6.4);
+  g.add(T.cyl(0.02, 0.02, 1.25, T.std(C.trim, 0.3, 0.5), 1.75, 0.625, 6.44, 6), T.cyl(0.18, 0.2, 0.06, T.std(C.trim, 0.3, 0.5), 1.75, 0.03, 6.44, 12), wheel);
+  let spin = 0;
+  return (S) => {
+    const { u, t, dt } = S;
+    list.forEach((b, i) => {
+      const p = u < 0 ? 0 : clamp01((u - 0.5 - i * 0.35) / 0.45);
+      b.scale.setScalar(Math.max(0.001, p + 0.35 * Math.sin(p * Math.PI)));
+      b.rotation.set(Math.cos(t * 0.8 + i) * 0.06, 0, (i - 1) * 0.22 + Math.sin(t * 1.1 + i * 2) * 0.07);
+    });
+    spin += dt * (u >= 0.4 && u < 5 ? 9 : 2.2);
+    wheel.rotation.z = spin;
+  };
+}
+
+// 20階: 山の模型のまわりを、小さな汽車が走り出す
+function roomTrain(kit, T, g) {
+  const { THREE } = kit;
+  const flat = { flatShading: true };
+  const ring = T.mesh(new THREE.TorusGeometry(0.47, 0.012, 5, 40), T.std('#5a4a3a', 0.8), HX, 0.535, HZ);
+  ring.rotation.x = Math.PI / 2;
+  g.add(T.cyl(0.6, 0.5, 0.5, T.std('#f6f7f9', 0.4, 0.1), HX, 0.25, HZ, 20), T.cyl(0.6, 0.6, 0.03, T.std('#8fd08a', 0.8), HX, 0.515, HZ, 20), ring,
+    T.mesh(new THREE.ConeGeometry(0.3, 0.55, 7), T.std('#58a85a', 0.9, 0, flat), HX - 0.03, 0.8, HZ), T.mesh(new THREE.ConeGeometry(0.1, 0.18, 7), T.std('#f4f7f9', 0.9, 0, flat), HX - 0.03, 0.99, HZ),
+    T.mesh(new THREE.ConeGeometry(0.17, 0.3, 6), T.std('#3f9450', 0.9, 0, flat), HX + 0.2, 0.68, HZ + 0.1), T.cyl(0.006, 0.006, 0.16, T.std(C.trim), HX - 0.03, 1.14, HZ, 4), T.box(0.1, 0.06, 0.006, T.std('#e8463c', 0.6), HX + 0.02, 1.19, HZ));
+  const cars = ['#e8463c', C.yellow, '#3f8fe0'].map((c, i) => {
+    const car = new THREE.Group();
+    car.add(T.box(0.16, 0.09, 0.09, T.std(c, 0.5), 0, 0.065, 0), T.box(0.14, 0.02, 0.1, T.std('#3a4048', 0.5), 0, 0.012, 0));
+    if (!i) car.add(T.cyl(0.02, 0.025, 0.07, T.std('#3a4048', 0.5), 0.045, 0.14, 0, 8), T.box(0.06, 0.06, 0.085, T.std(c, 0.5), -0.045, 0.13, 0));
+    g.add(car);
+    return car;
+  });
+  const steam = T.sph(0.035, T.std('#ffffff', 1), 0, 0, 0, 8);
+  g.add(steam);
+  let ang = 0;
+  return (S) => {
+    const { u, t, dt } = S;
+    ang += dt * (u >= 0.4 && u < 6 ? 2.6 : 0.5);
+    cars.forEach((car, i) => {
+      const a = ang - i * 0.4;
+      car.position.set(HX + Math.cos(a) * 0.47, 0.53, HZ + Math.sin(a) * 0.47);
+      car.rotation.y = -(a + Math.PI / 2);
+    });
+    const puff = (t * 2.5) % 1;
+    steam.position.set(cars[0].position.x, 0.72 + puff * 0.18, cars[0].position.z);
+    steam.scale.setScalar(0.6 + puff * 1.2);
+  };
+}
+
+// 30階: 「くもメーカー」が小さな雲を ぽこぽこ作る
+function roomCloudMaker(kit, T, g) {
+  const { THREE } = kit;
+  const white = T.std('#f6f7f9', 0.4, 0.1);
+  const dark = T.std('#27344a', 0.3);
+  const smile = T.mesh(new THREE.TorusGeometry(0.07, 0.014, 5, 10, Math.PI), dark, HX, 0.33, HZ - 0.335);
+  smile.rotation.z = Math.PI;
+  g.add(T.cyl(0.3, 0.36, 0.62, T.std('#7cc7ff', 0.5, 0.1), HX, 0.31, HZ, 18), T.cyl(0.33, 0.33, 0.05, white, HX, 0.645, HZ, 18), T.cyl(0.26, 0.1, 0.3, white, HX, 0.82, HZ, 16), T.cyl(0.27, 0.27, 0.03, T.glow(C.cyan), HX, 0.975, HZ, 16),
+    T.sph(0.035, dark, HX - 0.1, 0.42, HZ - 0.32, 8), T.sph(0.035, dark, HX + 0.1, 0.42, HZ - 0.32, 8), smile);
+  const cloud = T.std('#ffffff', 1, 0, { emissive: '#8fa4c0', emissiveIntensity: 0.3 });
+  const list = [0, 1, 2, 3, 4].map(() => {
+    const p = new THREE.Group();
+    p.add(T.sph(0.1, cloud, 0, 0, 0, 10), T.sph(0.08, cloud, 0.1, -0.02, 0, 10), T.sph(0.07, cloud, -0.09, -0.03, 0.02, 10));
+    g.add(p);
+    return p;
+  });
+  return (S) => {
+    const { u } = S;
+    list.forEach((p, i) => {
+      const life = (Math.max(u, 0) * 0.4 + i / 5) % 1;
+      p.visible = u >= 0;
+      p.position.set(HX + Math.sin(i * 2.4 + life * 3) * 0.3 * life, 1.0 + life * 1.5, HZ + Math.cos(i * 1.7) * 0.2 * life);
+      p.scale.setScalar((0.5 + life * 1.2) * Math.min(1, life * 8) * Math.min(1, (1 - life) * 5));
+    });
+  };
+}
+
+// 40階: 柱のまわりを、模型の飛行機がぐるぐる飛ぶ
+function roomPlane(kit, T, g) {
+  const { THREE } = kit;
+  const metal = T.std(C.trim, 0.3, 0.5);
+  const white = T.std('#f6f7f9', 0.4, 0.1);
+  const col = T.std(C.orange, 0.5);
+  g.add(T.cyl(0.22, 0.26, 0.08, metal, HX, 0.04, HZ, 14), T.cyl(0.03, 0.03, 1.5, metal, HX, 0.75, HZ, 8), T.sph(0.06, T.glow(C.orange), HX, 1.53, HZ, 8));
+  const rotor = new THREE.Group();
+  const plane = new THREE.Group();
+  plane.add(T.box(0.1, 0.09, 0.4, white, 0, 0, 0), T.box(0.52, 0.02, 0.12, col, 0, 0.01, -0.04), T.box(0.2, 0.02, 0.07, col, 0, 0.02, 0.17), T.box(0.02, 0.1, 0.07, col, 0, 0.07, 0.17), T.sph(0.05, T.std('#17375e', 0.2, 0.3), 0, 0.04, -0.12, 8), T.sph(0.03, T.glow(C.yellow), 0, 0, -0.21, 6));
+  plane.position.set(0.75, -0.24, 0);
+  rotor.add(T.rod([-0.45, 0, 0], [0.75, 0, 0], 0.012, metal, 5), T.cyl(0.004, 0.004, 0.2, T.std('#ffffff'), 0.75, -0.1, 0, 4), plane, T.sph(0.07, T.std(C.yellow, 0.5), -0.45, 0, 0, 8));
+  rotor.position.set(HX, 1.5, HZ);
+  g.add(rotor);
+  let ang = 0;
+  return (S) => {
+    const fast = S.u >= 0.4 && S.u < 6;
+    ang += S.dt * (fast ? 3.2 : 0.9);
+    rotor.rotation.y = ang;
+    plane.rotation.z = fast ? 0.45 : 0.15;
+  };
+}
+
+// 60階: 観測ロボットがこちらを向いて手を振る。頭のアンテナが回る
+function roomRobot(kit, T, g) {
+  const { THREE } = kit;
+  const white = T.std('#f6f7f9', 0.35, 0.1);
+  const bot = new THREE.Group();
+  const dish = T.mesh(new THREE.SphereGeometry(0.2, 12, 5, 0, TAU, 0, 0.9), T.std('#e9edf2', 0.4, 0.2, { side: THREE.DoubleSide }), 0, 0, -0.16);
+  dish.rotation.x = Math.PI / 2 + 0.5;
+  const top = new THREE.Group();
+  top.add(dish);
+  top.position.y = 1.02;
+  const arm = new THREE.Group();
+  arm.add(T.cyl(0.035, 0.035, 0.28, white, 0, 0.14, 0, 6), T.sph(0.055, T.std('#4f7dff', 0.5), 0, 0.3, 0, 8));
+  arm.position.set(-0.27, 0.45, 0);
+  const lamp = T.sph(0.04, T.glow(C.pink), 0, 0.3, -0.27, 8);
+  const eyes = [T.sph(0.032, T.glow(C.cyan), -0.07, 0.6, -0.236, 8), T.sph(0.032, T.glow(C.cyan), 0.07, 0.6, -0.236, 8)];
+  bot.add(T.cyl(0.24, 0.28, 0.5, white, 0, 0.33, 0, 18), T.sph(0.24, white, 0, 0.62, 0, 18), T.quad(0.26, 0.13, T.std('#0f2038', 0.2, 0.3), 0, 0.6, -0.228, '-z'), ...eyes,
+    T.cyl(0.29, 0.29, 0.05, T.glow('#4f7dff'), 0, 0.07, 0, 18), T.cyl(0.012, 0.012, 0.18, T.std(C.trim), 0, 0.93, 0, 5), top, arm, lamp);
+  bot.position.set(HX, 0, HZ);
+  g.add(bot);
+  let yaw = 0.9;
+  return (S) => {
+    const { u, t, dt } = S;
+    const greet = u >= 0.5 && (u < 7 || u % 9 < 3);
+    // -0.24 で かごの扉の方を向く
+    yaw += ((greet ? -0.24 : Math.sin(t * 0.5) * 0.9) - yaw) * Math.min(1, dt * 4);
+    bot.rotation.y = yaw;
+    arm.rotation.z = greet ? 0.5 + Math.sin(t * 8) * 0.45 : 2.7;
+    top.rotation.y = t * 1.6;
+    lamp.visible = (t * 2) % 1 < 0.6;
+    for (const e of eyes) e.visible = t % 2.7 > 0.12;
+  };
+}
+
+// 70階: ほしの映写機。星がふわっと広がって、ゆっくり回る
+function roomProjector(kit, T, g) {
+  const { THREE } = kit;
+  const metal = T.std(C.trim, 0.3, 0.5);
+  for (let i = 0; i < 3; i++) g.add(T.rod([HX, 0.95, HZ], [HX + Math.cos((i / 3) * TAU) * 0.35, 0, HZ + Math.sin((i / 3) * TAU) * 0.35], 0.018, metal));
+  const ball = new THREE.Group();
+  ball.add(T.sph(0.2, T.std('#1b2a5c', 0.4, 0.3), 0, 0, 0, 16));
+  for (let i = 0; i < 8; i++) {
+    const a = i * 2.4;
+    const e = -0.6 + (i % 4) * 0.45;
+    ball.add(T.sph(0.025, T.glow(C.yellow), Math.cos(e) * Math.cos(a) * 0.2, Math.sin(e) * 0.2, Math.cos(e) * Math.sin(a) * 0.2, 6));
+  }
+  ball.position.set(HX, 1.05, HZ);
+  const sky = new THREE.Group();
+  const geo = new THREE.OctahedronGeometry(1);
+  const stars = [];
+  for (let i = 0; i < 16; i++) {
+    const a = i * 2.4;
+    const e = 0.12 + (i % 5) * 0.25;
+    const r = 1.2 + (i % 3) * 0.12;
+    const m = T.mesh(geo, T.glow([C.yellow, '#ffffff', C.pink, C.aqua][i % 4]), Math.cos(e) * Math.cos(a) * r, Math.sin(e) * r, Math.cos(e) * Math.sin(a) * r);
+    m.userData.s = 0.045 + (i % 3) * 0.018;
+    stars.push(m);
+    sky.add(m);
+  }
+  sky.position.copy(ball.position);
+  g.add(ball, sky);
+  return (S) => {
+    const { u, t } = S;
+    sky.scale.setScalar(Math.max(0.001, u < 0 ? 0 : easeOut((u - 0.4) / 1.2)));
+    sky.rotation.y = t * 0.35;
+    ball.rotation.y = -t * 0.6;
+    stars.forEach((m, i) => {
+      m.scale.setScalar(m.userData.s * (0.7 + 0.3 * Math.sin(t * 3 + i)));
+      m.rotation.y = t + i;
+    });
+  };
+}
+
+// 80階: 人工衛星の模型が、太陽電池のつばさをぱっと広げる
+function roomSatModel(kit, T, g) {
+  const { THREE } = kit;
+  const metal = T.std(C.trim, 0.3, 0.5);
+  const cell = T.std('#2a4fb0', 0.3, 0.3, { emissive: '#14307a' });
+  g.add(T.cyl(0.22, 0.26, 0.08, metal, HX, 0.04, HZ, 14), T.cyl(0.025, 0.025, 1.05, metal, HX, 0.56, HZ, 8));
+  const model = new THREE.Group();
+  const dish = T.mesh(new THREE.SphereGeometry(0.16, 12, 5, 0, TAU, 0, 1.0), T.std('#f3f5f8', 0.4, 0.2, { side: THREE.DoubleSide }), 0, 0.12, 0);
+  dish.rotation.x = Math.PI;
+  const lamp = T.sph(0.035, T.glow('#ff5a4a'), 0, 0.33, 0, 6);
+  model.add(T.box(0.3, 0.3, 0.38, T.std('#e3b23c', 0.35, 0.4, { emissive: '#5a4410' })), dish, lamp);
+  const wings = [-1, 1].map((d) => {
+    const pivot = new THREE.Group();
+    pivot.add(T.box(0.62, 0.3, 0.02, cell, d * 0.36, 0, 0), T.box(0.02, 0.3, 0.025, T.std('#e8c860', 0.4, 0.6), d * 0.36, 0, 0));
+    pivot.position.x = d * 0.15;
+    model.add(pivot);
+    return pivot;
+  });
+  model.position.set(HX, 1.25, HZ);
+  model.rotation.z = 0.2;
+  g.add(model);
+  return (S) => {
+    const { u, t } = S;
+    const open = u < 0 ? 0 : easeOut((u - 0.5) / 1.2);
+    for (const w of wings) w.scale.x = Math.max(0.08, open);
+    model.rotation.y = t * 0.5;
+    lamp.visible = (t * 1.5) % 1 < 0.5;
+  };
+}
+
+// 90階: 地球儀のわきから小さなロケットが上がり、地球のまわりを回りはじめる
+function roomGlobe(kit, T, g) {
+  const { THREE } = kit;
+  g.add(T.cyl(0.32, 0.38, 0.7, T.std('#f6f7f9', 0.4, 0.1), HX, 0.35, HZ, 18), T.cyl(0.3, 0.3, 0.03, T.glow(C.cyan), HX, 0.715, HZ, 18), T.cyl(0.05, 0.07, 0.76, T.std(C.trim, 0.3, 0.5), HX + 0.55, 0.38, HZ, 8));
+  const globe = T.mesh(stripedSphere(THREE, ['#2f8fff', '#2f8fff', '#58c878', '#2f8fff', '#58c878'], { seg: 20, rings: 12 }), T.std('#ffffff', 0.6, 0, { vertexColors: true, emissive: '#1c3a66' }), HX, 1.3, HZ);
+  globe.scale.setScalar(0.32);
+  const moon = T.sph(0.045, T.glow('#ffffff'), 0, 0, 0, 8);
+  const rk = new THREE.Group();
+  rk.add(T.cyl(0.045, 0.045, 0.14, T.std('#f6f7f9', 0.4), 0, 0, 0, 10), T.mesh(new THREE.ConeGeometry(0.045, 0.1, 10), T.std('#e8463c', 0.5), 0, 0.12, 0), T.box(0.14, 0.05, 0.012, T.std('#e8463c', 0.5), 0, -0.05, 0), T.sph(0.04, T.glow('#ffb347'), 0, -0.1, 0, 6));
+  g.add(globe, moon, rk);
+  const up = new THREE.Vector3(0, 1, 0);
+  const dir = new THREE.Vector3();
+  const q = new THREE.Quaternion();
+  return (S) => {
+    const { u, t, dt } = S;
+    globe.rotation.y = t * 0.5;
+    moon.position.set(HX + Math.cos(t * 0.9) * 0.48, 1.3 + Math.sin(t * 0.9) * 0.2, HZ + Math.sin(t * 0.9) * 0.48);
+    if (u < 1.6) {
+      const p = clamp01((u - 0.6) / 1.0);
+      rk.position.set(HX + 0.55, 0.84 + 0.46 * p * p * (3 - 2 * p), HZ);
+      dir.copy(up);
+    } else {
+      const a = (u - 1.6) * 1.8;
+      rk.position.set(HX + Math.cos(a) * 0.55, 1.3 + Math.sin(a * 0.5) * 0.12, HZ + Math.sin(a) * 0.55);
+      dir.set(-Math.sin(a), 0.1 * Math.cos(a * 0.5), Math.cos(a)).normalize();
+    }
+    rk.quaternion.slerp(q.setFromUnitVectors(up, dir), Math.min(1, dt * 6));
+  };
+}
+
+// 途中駅ごとの色・部屋の主役・窓の外へ来る主役（光景定義の scenery.icon で選ぶ）
+const STOPS = {
+  balloon: { wall: '#fff4e2', floor: '#f6e6cc', accent: '#ff8a5c', seats: ['#ff5d5d', C.yellow], room: roomBalloons, visitor: balloonVisitor },
+  mountain: { wall: '#ebf5e6', floor: '#dcead3', accent: '#5fbf6a', seats: ['#58a85a', '#b17a45'], room: roomTrain, visitor: gondolaVisitor },
+  cloud: { wall: '#eef6ff', floor: '#e3effa', accent: '#7cc7ff', seats: ['#ffffff', '#7cc7ff'], room: roomCloudMaker, visitor: whaleVisitor },
+  plane: { wall: '#fff0e0', floor: '#e8ecf0', accent: C.orange, seats: [C.orange, '#35b7c9'], room: roomPlane, visitor: jetVisitor },
+  sky: { wall: '#e3ecfb', floor: '#d5e0f3', accent: '#4f7dff', seats: ['#4f7dff', '#c9d2dd'], room: roomRobot, visitor: probeVisitor },
+  stars: { wall: '#ebe6fa', floor: '#ddd6f2', accent: '#b58cff', seats: ['#b58cff', C.pink], room: roomProjector, visitor: auroraVisitor },
+  satellite: { wall: '#e2f4f3', floor: '#d3e9e8', accent: '#2fc7b8', seats: ['#2fc7b8', '#e3b23c'], room: roomSatModel, visitor: satVisitor },
+  earth: { wall: '#e4eefc', floor: '#d6e3f5', accent: '#4fa8ff', seats: ['#4fa8ff', '#58c878'], room: roomGlobe, visitor: astroVisitor },
+};
+const stopOf = (floor) => STOPS[floor.scenery?.icon] ?? STOPS.plane;
+
 const altText = (m) => (m < 20000 ? `${m.toLocaleString('en-US')} m` : `${(m / 1000).toLocaleString('en-US')} km`);
 
-// 途中駅: 「ここから みえるもの」の看板と、窓の前のベンチ
+// 途中駅: 「ここから みえるもの」の看板と、窓の前のベンチ、駅ごとの主役
 function stopProps(kit, T, g, floor) {
   const { THREE } = kit;
   const { icon, sees, altM } = floor.scenery;
@@ -2253,27 +3113,39 @@ function stopProps(kit, T, g, floor) {
   sign.add(T.box(1.18, 0.98, 0.05, T.std(C.trim, 0.3, 0.55), 0, 1.45, 0), T.cyl(0.04, 0.04, 1.0, T.std(C.trim, 0.3, 0.55), 0, 0.5, 0, 8), T.cyl(0.3, 0.3, 0.04, T.std(C.trim, 0.3, 0.55), 0, 0.02, 0, 20));
   sign.position.set(1.9, 0, 3.2);
   g.add(sign);
-  for (const x of [-1.2, 1.2]) {
-    const seat = T.mesh(new THREE.CapsuleGeometry(0.22, 1.0, 6, 14), T.std(x < 0 ? C.orange : '#35b7c9', 0.5), x, 0.42, 7.1);
+  const stop = stopOf(floor);
+  stop.seats.forEach((c, i) => {
+    const x = i ? 1.2 : -1.2;
+    const seat = T.mesh(new THREE.CapsuleGeometry(0.22, 1.0, 6, 14), T.std(c, 0.5), x, 0.42, 7.1);
     seat.rotation.z = Math.PI / 2;
     g.add(seat, T.box(1.0, 0.3, 0.08, T.std(C.trim, 0.3, 0.5), x, 0.15, 7.1));
-  }
-  return () => {};
+  });
+  return stop.room(kit, T, g);
 }
 
 const PROPS = { terminal: terminalProps, skyport: skyportProps, station: stationProps, stop: stopProps };
+const VISITORS = { skyport: airshipVisitor, station: stationVisitors, stop: (kit, T, g, floor) => stopOf(floor).visitor(kit, T, g) };
 
 function buildScenery(kit, floor) {
   const T = toolbox(kit);
   const g = new kit.THREE.Group();
   const type = PROPS[floor.scenery?.type] ? floor.scenery.type : 'terminal';
   const look = type === 'stop'
-    ? { ...LOOKS.stop, board: [`そらのぼり線 ${floor.label}  ${floor.name}`, `高さ ${altText(floor.scenery.altM)} ・ ${floor.scenery.sees}`] }
+    ? { ...stopOf(floor), board: [`そらのぼり線 ${floor.label}  ${floor.name}`, `高さ ${altText(floor.scenery.altM)} ・ ${floor.scenery.sees}`] }
     : LOOKS[type];
   g.userData.wallColor = look.wall;
   sceneryRoom(kit, T, g, floor, look);
-  const update = PROPS[type](kit, T, g, floor);
-  if (live) live.scenery = update;
+  const room = PROPS[type](kit, T, g, floor);
+  const visitor = VISITORS[type]?.(kit, T, g, floor);
+  if (live) {
+    live.scenery = (S) => {
+      room(S);
+      visitor?.(S);
+    };
+    // 扉が開くまでは、作った時から数える（確認用の静止表示でも動きが見える）
+    live.showT = 0;
+    live.arrived = false;
+  }
   return g;
 }
 
@@ -2304,7 +3176,75 @@ function tick(dtMs, state) {
   const dir = L.lastH === null || Math.abs(h - L.lastH) < 1e-5 ? 0 : Math.sign(h - L.lastH);
   L.lastH = h;
   if (L.hud) L.hud.draw(A, (h - L.hs[0]) / (L.hs[L.hs.length - 1] - L.hs[0]), dir, L.t);
-  L.scenery?.(L.t, L.sceneClock);
+  updateSigns(L, state, dt, h, A);
+  // 到着の演出の時計。着いたときは扉が開き始めた時刻に合わせる
+  const prevU = L.showT;
+  if (state.phase === 'arriving') {
+    L.showT = state.openMs >= 0 ? state.openMs / 1000 : -1;
+    if (state.openMs >= 0) L.arrived = true;
+  } else {
+    L.showT = Math.max(0, L.showT) + dt;
+  }
+  if (L.scenery && L.hall.inner.visible) {
+    const u = L.showT;
+    L.scenery({ t: L.t, clock: L.sceneClock, u, dt, state, hit: (at) => L.arrived && prevU < at && u >= at });
+  }
+}
+
+// 雲と宇宙の境目をこえたときのお知らせ（上りと下り）
+const MILESTONES = [
+  { alt: 4750, up: 'くもの うえ！' },
+  { alt: 3250, down: 'くもの した！' },
+  { alt: 97000, up: 'うちゅうに はいったよ' },
+  { alt: 50000, down: 'あおい そらに もどったよ' },
+];
+
+function updateSigns(L, state, dt, h, A) {
+  const s = L.sign;
+  if (!s) return;
+  const riding = state.phase === 'riding';
+  const moved = riding && Math.abs(h - L.rideFrom) > 0.01;
+  const say = (text, dur, notes) => {
+    s.note.set(text);
+    L.noteT = 0;
+    L.noteDur = dur;
+    if (notes) state.sfx?.melody(notes, { gap: 0.12, dur: 0.4, peak: 0.025 });
+  };
+  // 出発のカウントダウン: 扉が閉まる間に 3・2・1、閉まったら ★。1階ではこの後すぐロケットに火がつく
+  if (!riding) {
+    L.closeT = 0;
+    L.goT = 0;
+    L.noteT = 9;
+  } else if (moved) {
+    if (L.goT === 0 && L.closeT > 0) say('しゅっぱつ！', 4);
+    L.goT += dt;
+  } else if (state.openMs < 0 && state.doorF < 0.999 && (state.doorF > 0.001 || L.closeT > 0)) {
+    L.closeT += dt;
+  }
+  const label = L.closeT <= 0 || L.goT > 0.7 ? null : L.closeT < 0.7 ? '3' : L.closeT < 1.4 ? '2' : L.closeT < 2.1 ? '1' : '★';
+  if (label !== L.count) {
+    L.count = label;
+    L.countPop = 0;
+    if (label) {
+      s.count.set(label);
+      state.sfx?.melody([label === '★' ? 1046.5 : 659.3], { dur: 0.16, peak: 0.025 });
+    }
+  }
+  L.countPop += dt;
+  s.countMesh.visible = !!label;
+  s.countMesh.scale.setScalar(1 + 0.35 * Math.max(0, 1 - L.countPop / 0.25));
+
+  if (moved && L.lastA !== null) {
+    for (const m of MILESTONES) {
+      if (m.up && L.lastA < m.alt && A >= m.alt) say(m.up, 3, [784, 1046.5]);
+      if (m.down && L.lastA > m.alt && A <= m.alt) say(m.down, 3, [1046.5, 784]);
+    }
+  }
+  L.lastA = A;
+  L.noteT += dt;
+  s.noteMesh.visible = riding && L.noteT < L.noteDur;
+  s.noteMesh.material.opacity = 1 - smooth(L.noteDur - 0.5, L.noteDur, L.noteT);
+  s.noteMesh.scale.setScalar(1 + 0.3 * Math.max(0, 1 - L.noteT / 0.25));
 }
 
 export { buildHall, buildCar, buildScenery, buildOutside, tick };
@@ -2315,6 +3255,6 @@ export default {
   buildScenery,
   buildOutside,
   tick,
-  // 走り出したら奥のガラスの方（地球の側）を向く
-  rideGaze: { yaw: 0, turnMs: 2400, settleMs: 600 },
+  // 走り出したら奥のガラスの方（地球の側）を向く。となりの駅まで（5.8秒）でも向く（その分、止まってから扉が開くまで約3秒のびる）
+  rideGaze: { yaw: 0, turnMs: 2400, settleMs: 600, minRideMs: 5000 },
 };

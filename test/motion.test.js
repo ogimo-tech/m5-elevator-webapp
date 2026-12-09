@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { speedAt, doorEase, travelProgress, heightOf, gazeYawAt, shouldGaze, gazeReturnAt } from '../js/world/motion.js';
+import { speedAt, doorEase, travelProgress, heightOf, gazeYawAt, shouldGaze, gazeReturnAt, stepsCrossed, walkSpeed, stepKindAt, crossedUp } from '../js/world/motion.js';
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} ≈ ${b}`);
 
@@ -68,4 +68,32 @@ test('外を向くのは、向いて戻るのに十分長い移動のときだ�
 test('扉の方へ戻り始めるのは、止まって少し待ってから', () => {
   assert.equal(gazeReturnAt(10000, { turnMs: 2000, settleMs: 600 }), 10600);
   assert.equal(gazeReturnAt(10000, { turnMs: 2000 }), 10500);
+});
+
+test('1回の歩きで足音は5歩。進み具合をまたいだ歩だけ返す', () => {
+  assert.deepEqual(stepsCrossed(0, 1, 5), [0, 1, 2, 3, 4]);
+  assert.deepEqual(stepsCrossed(0, 0.09, 5), []);
+  assert.deepEqual(stepsCrossed(0.09, 0.1, 5), [0]);
+  assert.deepEqual(stepsCrossed(0.1, 0.35, 5), [1]);
+  assert.deepEqual(stepsCrossed(0.5, 0.5, 5), []);
+});
+
+test('歩く速さは歩き出しと止まりぎわで 0、まん中で 1', () => {
+  near(walkSpeed(0), 0);
+  near(walkSpeed(0.5), 1);
+  near(walkSpeed(1), 0);
+  assert.ok(walkSpeed(0.25) > 0 && walkSpeed(0.25) < 1);
+});
+
+test('足音の床は、敷居の近くなら敷居、乗り場側なら乗り場の床、かご側ならかごの床', () => {
+  assert.equal(stepKindAt(2.5, 'carpet', 'glass'), 'carpet');
+  assert.equal(stepKindAt(0, 'carpet', 'glass'), 'sill');
+  assert.equal(stepKindAt(-0.3, 'carpet', 'glass'), 'sill');
+  assert.equal(stepKindAt(-1.2, 'carpet', 'glass'), 'glass');
+});
+
+test('扉の開き具合がしきい値を下から上へまたいだときだけ真', () => {
+  assert.equal(crossedUp(0.5, 0.61, 0.6), true);
+  assert.equal(crossedUp(0.61, 0.7, 0.6), false);
+  assert.equal(crossedUp(0.7, 0.5, 0.6), false);
 });

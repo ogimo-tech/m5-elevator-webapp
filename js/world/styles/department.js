@@ -952,6 +952,31 @@ function label(floor) {
   return /^\d+$/.test(floor.label) ? `${floor.label}F` : floor.label;
 }
 
+// 演出の道具。show は扉が開き始めてからの秒数（まだなら負）
+const clamp01 = (x) => Math.min(1, Math.max(0, x));
+const ramp = (show, t0, len) => clamp01((show - t0) / len);
+const ease = (k) => k * k * (3 - 2 * k);
+// 少し行きすぎてから戻る（ぽこっ と出る）
+const pop = (k) => (k <= 0 ? 0 : k >= 1 ? 1 : 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2);
+// その時刻をまたいだフレームだけ true（音を1回だけ鳴らすため）
+const hit = (show, dt, at) => show >= at && show - dt < at;
+const visitOf = (s, kinds) => (Math.max(1, s?.visit ?? 1) - 1) % kinds;
+
+// 湯気。戻り値に (t, 強さ 0〜1) を渡して動かす
+function steamPuffs(b, p, spots) {
+  const { T } = b;
+  const mat = new T.THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.5, depthWrite: false });
+  const puffs = spots.map(([x, y, z]) => ({ m: T.sph(p, 0.08, mat, x, y, z), y }));
+  return (t, k) => {
+    puffs.forEach((pf, i) => {
+      const u = (t * 0.45 + i * 0.37) % 1;
+      pf.m.visible = k > 0.01;
+      pf.m.position.y = pf.y + u * 0.45;
+      pf.m.scale.setScalar(k * Math.sin(u * Math.PI) * (0.8 + (i % 3) * 0.25) + 0.001);
+    });
+  };
+}
+
 // 床・壁・天井と、エレベーター前の広間の灯り
 function indoor(b, { floorMat, floorTile = 1.0, floorTint = '#f3ece0', wall = '#f4ecdf', ceil = '#f8f3e8', runner = null, runnerLen = null, depth = 15, ceilH = HALL_TOP, lobby = 4.6 } = {}) {
   const { T, g, tex } = b;
@@ -1464,6 +1489,45 @@ function food(b) {
     flame.scale.y = 1.5 + Math.sin(t * 9) * 0.25;
   });
 
+  // 焼きたてパンのワゴン（正面）。扉が開くと、パンが1つずつ ぽこっと並ぶ。来るたびにパンの種類が変わる
+  const wg = T.grp(g, 0, 0, 5.4);
+  T.box(wg, 1.7, 0.5, 0.7, '#fff3dc', 0, 0.45, 0);
+  T.box(wg, 1.8, 0.05, 0.8, '#9a5a2c', 0, 0.72, 0);
+  for (const s of [-1, 1]) T.cyl(wg, 0.2, 0.2, 0.05, '#6b3d1e', s * 0.6, 0.2, -0.38, 18).rotation.x = Math.PI / 2;
+  T.text(wg, 'やきたて', 1.0, 0.25, 0, 0.47, -0.352, { fg: '#6b3d1e', tw: 256 });
+  const tray = T.grp(wg, 0, 0.93, 0);
+  tray.rotation.x = -0.45;
+  T.box(tray, 1.6, 0.04, 0.72, '#dba556', 0, 0, 0);
+  T.box(tray, 1.5, 0.012, 0.62, '#fffaf0', 0, 0.026, 0);
+  // メロンパン・あんパン・いちごパン
+  const bunMats = [['#e9cf6a', '#fff3b8'], ['#b9742c', '#2a1e18'], ['#f0b8c8', '#fffaf0']].map(([c, d]) => [T.M(c), T.M(d)]);
+  const fresh = [];
+  for (let i = 0; i < 8; i++) {
+    const bn = T.grp(tray, 0.57 - (i % 4) * 0.38, 0.035, i < 4 ? 0.17 : -0.17);
+    const body = T.sph(bn, 0.13, bunMats[0][0], 0, 0.075, 0, 1.15, 0.72, 1);
+    const top = T.sph(bn, 0.05, bunMats[0][1], 0, 0.165, 0, 1, 0.5, 1);
+    bn.scale.setScalar(0.001);
+    fresh.push({ bn, body, top });
+  }
+  const hot = steamPuffs(b, wg, [[0.45, 1.2, 0.1], [0, 1.25, 0.1], [-0.45, 1.2, 0.1]]);
+  let bunKind = -1;
+  b.anims.push((t, dt, show, s) => {
+    if (show >= 0 && bunKind < 0) {
+      bunKind = visitOf(s, 3);
+      for (const f of fresh) {
+        f.body.material = bunMats[bunKind][0];
+        f.top.material = bunMats[bunKind][1];
+      }
+    }
+    fresh.forEach((f, i) => {
+      const k = ramp(show, 0.5 + i * 0.24, 0.32);
+      f.bn.scale.setScalar(Math.max(0.001, pop(k)));
+      f.bn.position.y = 0.035 + Math.sin(k * Math.PI) * 0.16;
+    });
+    hot(t, ramp(show, 2.4, 0.6));
+    if (hit(show, dt, 0.5)) s?.sfx?.melody([523.3, 587.3, 659.3, 784, 880, 1046.5, 1174.7, 1318.5], { gap: 0.24, dur: 0.16, peak: 0.022, type: 'triangle' });
+  });
+
   // エレベーター前
   const cr = T.grp(g, -2.6, 0, 0.55);
   for (let k = 0; k < 2; k++) {
@@ -1568,7 +1632,48 @@ function grand(b) {
   T.box(g, 5.7, 0.09, 0.08, T.brass, 0, 2.35, 14.9);
   T.box(g, 5.8, 0.14, 0.1, T.brass, 0, 3.36, 14.9);
   T.text(g, STORE, 3.0, 0.36, 0, 3.72, 14.94, { fg: '#8a6a2c', serif: true });
-  const clock = T.grp(g, 0, 4.45, 14.9);
+  T.disc(g, 0.42, T.L('#f6d98a'), 0, 4.45, 14.9, Math.PI, 32);
+  T.batch(g, 'box', Array.from({ length: 12 }, (_, i) => ({ x: -Math.sin((i * Math.PI) / 6) * 0.68, y: 4.45 + Math.cos((i * Math.PI) / 6) * 0.68, z: 14.9, sx: 0.06, sy: i % 2 ? 0.2 : 0.32, sz: 0.02, rz: (i * Math.PI) / 6, color: GOLD })));
+
+  // からくり時計（広間の真ん中）。扉が開くと小窓が開き、人形が回りながら出てきて、鐘が2つ鳴る。
+  // 奥の壁の高い所は かごの中から見えない（手前の天井に隠れる）ので、時計は扉の正面に置く
+  const tw = T.grp(g, 0, 0, 6.0);
+  T.box(tw, 1.16, 0.5, 0.86, GREEN, 0, 0.25, 0);
+  T.box(tw, 1.24, 0.06, 0.94, T.brass, 0, 0.53, 0);
+  T.text(tw, `${label(b.floor)}　${b.floor.name}`, 1.04, 0.2, 0, 0.27, -0.432, { fg: '#f6e3a6', tw: 512 });
+  T.box(tw, 1.0, 1.8, 0.7, '#f6efe0', 0, 1.46, 0);
+  for (const s of [-1, 1]) T.box(tw, 0.06, 1.8, 0.06, T.brass, s * 0.5, 1.46, -0.35);
+  T.box(tw, 1.3, 0.07, 1.0, T.brass, 0, 2.395, 0);
+  T.cone(tw, 0.78, 0.44, GREEN, 0, 2.65, 0, 4).rotation.y = Math.PI / 4;
+  T.sph(tw, 0.07, T.brass, 0, 2.92, 0);
+  // 舞台。人形の回る台は、ふだんは塔の中に引っこんでいる
+  T.quad(tw, 0.86, 0.66, T.L('#5a2f4a'), 0, 0.99, -0.352, Math.PI);
+  T.box(tw, 0.94, 0.04, 0.05, T.brass, 0, 1.34, -0.36);
+  T.cyl(tw, 0.44, 0.44, 0.05, T.brass, 0, 0.635, -0.35, 28);
+  const table = T.grp(tw, 0, 0.66, 0.05);
+  const dolls = [['#e8504a', '#f6c443'], ['#4aa8e0', '#ffffff'], ['#5fbf6a', '#f08db0'], ['#f6c443', '#9b7be0']].map(([c, c2], i) => {
+    const d = T.grp(table, Math.cos((i * Math.PI) / 2) * 0.27, 0, Math.sin((i * Math.PI) / 2) * 0.27);
+    T.cyl(d, 0.035, 0.1, 0.24, c, 0, 0.12, 0, 12);
+    T.sph(d, 0.075, '#f8dcc0', 0, 0.3, 0);
+    T.cone(d, 0.07, 0.13, c2, 0, 0.43, 0, 12);
+    return d;
+  });
+  const leaves = [-1, 1].map((sd) => {
+    const lf = T.grp(tw, sd * 0.43, 0.99, -0.362);
+    T.box(lf, 0.43, 0.66, 0.02, GREEN, -sd * 0.215, 0, 0);
+    T.disc(lf, 0.09, T.brass, -sd * 0.215, 0, -0.011, Math.PI, 16);
+    lf.userData.sd = sd;
+    return lf;
+  });
+  const bells = [-1, 1].map((sd) => {
+    const bl = T.grp(tw, sd * 0.6, 2.36, -0.42);
+    T.cyl(bl, 0.006, 0.006, 0.1, T.brass, 0, -0.05, 0, 6);
+    T.cyl(bl, 0.04, 0.09, 0.13, T.brass, 0, -0.16, 0, 14);
+    T.sph(bl, 0.025, T.brass, 0, -0.24, 0);
+    return bl;
+  });
+  const clock = T.grp(tw, 0, 1.85, -0.36);
+  clock.scale.setScalar(0.72);
   T.disc(clock, 0.6, T.L('#fffaf0'), 0, 0, 0, Math.PI, 40);
   T.tor(clock, 0.6, 0.05, T.brass, 0, 0, 0);
   for (let i = 0; i < 12; i++) T.box(clock, 0.03, i % 3 ? 0.07 : 0.13, 0.01, '#3a2a14', -Math.sin((i * Math.PI) / 6) * 0.5, Math.cos((i * Math.PI) / 6) * 0.5, -0.006).rotation.z = (i * Math.PI) / 6;
@@ -1591,32 +1696,87 @@ function grand(b) {
     hh.rotation.z = (((d.getHours() % 12) + min / 60) / 12) * Math.PI * 2;
   });
 
+  let dollAng = 0;
+  let dollDir = 1;
+  b.anims.push((t, dt, show, s) => {
+    if (hit(show, dt, 0)) dollDir = visitOf(s, 2) ? -1 : 1;
+    const open = ease(ramp(show, 0.3, 0.7));
+    for (const lf of leaves) lf.rotation.y = -lf.userData.sd * 2.0 * open;
+    table.position.z = 0.05 - 0.42 * ease(ramp(show, 0.8, 0.8));
+    dollAng += dt * dollDir * (show >= 0.8 && show < 16 ? 1.5 : 0.3);
+    table.rotation.y = dollAng;
+    dolls.forEach((d, i) => {
+      d.rotation.y = -dollAng;
+      d.position.y = Math.abs(Math.sin(t * 3 + i * 1.6)) * 0.05;
+    });
+    const ring = show - 1.8;
+    bells.forEach((bl, i) => {
+      bl.rotation.z = ring > 0 ? Math.sin(ring * 10 + i * 1.5) * 0.6 * Math.exp(-ring * 0.5) : 0;
+    });
+    if (hit(show, dt, 1.8)) s?.sfx?.melody([659.3, 523.3], { gap: 0.55, dur: 1.3, peak: 0.04 });
+  });
+
   planter(b, -2.6, 0.55, 'flowers');
   planter(b, 2.6, 0.55, 'flowers');
   poster(b, { bg: '#c2412d', title: 'ようこそ', sub: 'ひだまり まつり', art: ART.sun });
-  hangSign(b, 6.4);
 }
 
 // ── 2 婦人服 ──
 function ladies(b) {
   const { T, g } = b;
+  const { THREE } = T;
   indoor(b, { wall: '#f8e9e6', runner: '#c9788c', floorTint: '#f7efe6' });
   g.userData.wallColor = '#f6ece4';
 
-  // 回る台のドレス（左）
+  // アトリエ（左）
   T.box(g, 3.5, 2.6, 0.12, '#f3c9d2', -3.3, 1.3, 9.1);
   T.box(g, 3.6, 0.06, 0.16, T.brass, -3.3, 2.63, 9.1);
   T.text(g, 'アトリエ はなみずき', 2.7, 0.28, -3.3, 2.3, 9.03, { fg: '#ffffff' });
-  const stage = T.grp(g, -3.1, 0, 7.3);
-  T.cyl(stage, 1.35, 1.42, 0.16, '#fff6f0', 0, 0.08, 0, 36);
-  T.tor(stage, 1.35, 0.02, T.brass, 0, 0.16, 0).rotation.x = Math.PI / 2;
+  rack(b, g, -3.3, 7.7, 2.0, ['#ffffff', '#f08db0', '#b79be0', '#f6c443', '#7fc8b0'], -0.25);
+
+  // 回る台のドレス（正面）。いちばん前に来るたびに、ドレスの色が ぱっと変わる
+  const stage = T.grp(g, 0, 0, 8.3);
+  T.cyl(stage, 1.2, 1.27, 0.16, '#fff6f0', 0, 0.08, 0, 36);
+  T.tor(stage, 1.2, 0.02, T.brass, 0, 0.16, 0).rotation.x = Math.PI / 2;
   const turn = T.grp(stage, 0, 0.16, 0);
-  [['#f0647a', '#ffffff'], ['#7fc8b0', '#f6c443'], ['#b79be0', '#ffffff']].forEach(([c, a], i) => {
+  const PAL = ['#f0647a', '#7fc8b0', '#b79be0', '#f6c443', '#4aa8e0', '#ff9a3a'];
+  const dresses = [0, 1, 2].map((i) => {
     const an = (i * Math.PI * 2) / 3;
-    torso(b, turn, Math.cos(an) * 0.72, Math.sin(an) * 0.72, c, 'dress', a).rotation.y = -an - Math.PI / 2;
+    const mat = new THREE.MeshStandardMaterial({ color: PAL[i], roughness: 0.75 });
+    const grp = torso(b, turn, Math.cos(an) * 0.66, Math.sin(an) * 0.66, mat, 'dress', i === 1 ? '#f6c443' : '#ffffff');
+    grp.rotation.y = -an - Math.PI / 2;
+    return { an, mat, grp, pop: 0, prev: 0 };
   });
-  b.anims.push((t, dt, show) => {
-    turn.rotation.y += dt * (show >= 0 ? 0.55 : 0.2);
+  const flash = T.quad(stage, 1.7, 1.7, T.glow(b.tex.glowR, '#fff3c0', 0), 0, 1.1, -0.95, Math.PI);
+  const TURN = 1.2;
+  let th = 0;
+  let synced = false;
+  let turns = 2;
+  b.anims.push((t, dt, show, s) => {
+    const jump = show >= 0 && !synced;
+    // 扉が開いて 1.3 秒で、1着めがいちばん前に来るよう向きを合わせる
+    if (jump) {
+      th = dresses[0].an + Math.PI / 2 - TURN * 1.3;
+      synced = true;
+    }
+    th += dt * (show >= 0 && show < 16 ? TURN : 0.3);
+    turn.rotation.y = th;
+    let glow = 0;
+    for (const d of dresses) {
+      // いちばん前（エレベーター側）を過ぎると 0 から 2π に戻る
+      const ph = (((d.an - th + Math.PI / 2) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+      if (synced && !jump && ph > d.prev + Math.PI) {
+        d.mat.color.set(PAL[++turns % PAL.length]);
+        d.pop = 1;
+        if (show < 14) s?.sfx?.melody([[1046.5, 1568], [1174.7, 1760], [1318.5, 1975.5]][turns % 3], { gap: 0.07, dur: 0.3, peak: 0.02 });
+      }
+      d.prev = ph;
+      d.pop = Math.max(0, d.pop - dt * 2.2);
+      d.grp.scale.setScalar(1 + 0.2 * d.pop);
+      glow = Math.max(glow, d.pop);
+    }
+    flash.material.opacity = glow * 0.9;
+    flash.scale.setScalar(1.4 - glow * 0.8);
   });
 
   // ラックと帽子（右）
@@ -1650,6 +1810,7 @@ function ladies(b) {
 // ── 3 紳士服 ──
 function mens(b) {
   const { T, g } = b;
+  const { THREE } = T;
   indoor(b, { wall: '#ece6da', runner: '#2f4a70', floorTint: '#efe9df' });
   g.userData.wallColor = '#f1eadc';
 
@@ -1661,6 +1822,29 @@ function mens(b) {
   torso(b, g, -4.3, 7.7, '#27375c', 'suit', '#c2412d', 0.14);
   torso(b, g, -3.3, 7.5, '#6f7480', 'suit', '#f6c443', 0.14);
   torso(b, g, -2.3, 7.7, '#6b4a36', 'suit', '#2f6b4f', 0.14);
+  // 巻き尺。人台の横を するすると上がって丈をはかり、しゅっと戻る
+  const tapeTex = b.kit.canvasTexture(32, 64, (ctx, w) => {
+    ctx.fillStyle = '#f6d23a';
+    ctx.fillRect(0, 0, w, 64);
+    ctx.fillStyle = '#2a2622';
+    for (let i = 0; i < 4; i++) ctx.fillRect(0, i * 16, i ? w * 0.4 : w * 0.8, 3);
+  });
+  const tapeGeo = new THREE.PlaneGeometry(0.13, 1);
+  tapeGeo.translate(0, 0.5, 0);
+  const tape = new THREE.Mesh(tapeGeo, new THREE.MeshBasicMaterial({ map: tapeTex, side: THREE.DoubleSide }));
+  tape.position.set(-1.86, 0.16, 7.55);
+  tape.rotation.y = Math.PI;
+  g.add(tape);
+  const tapeCase = T.grp(g, -1.86, 0.16, 7.55);
+  T.cyl(tapeCase, 0.13, 0.13, 0.07, '#e8504a', 0, 0, 0, 20).rotation.x = Math.PI / 2;
+  T.cyl(tapeCase, 0.05, 0.05, 0.075, T.brass, 0, 0, 0, 12).rotation.x = Math.PI / 2;
+  b.anims.push((t, dt, show) => {
+    const u = show < 0.6 ? -1 : (show - 0.6) % 5;
+    const len = u < 0 ? 0 : 1.5 * (u < 1.6 ? ease(u / 1.6) : u < 2.8 ? 1 : 1 - ease(clamp01((u - 2.8) / 0.35)));
+    tape.scale.y = Math.max(0.001, len);
+    tapeTex.repeat.y = Math.max(0.01, len / 0.32);
+    tapeCase.position.y = 0.16 + len;
+  });
 
   // シャツの棚（右）
   const shirtCols = ['#ffffff', '#cfe3f5', '#f7d6dc', '#e3ecc9', '#f6e6b0', '#d9d3ee'];
@@ -1672,12 +1856,78 @@ function mens(b) {
   T.text(g, 'シャツ', 0.9, 0.24, 3.4, 2.42, 8.35, { fg: '#f6e3a6', bg: '#5a4636' });
 
   // ネクタイと帽子の台
+  // ネクタイの回る台
   const tt = roundTable(b, g, 1.9, 5.8, 0.55, 0.78, '#5a4636');
   const tieCols = ['#c2412d', '#27375c', '#f6c443', '#2f6b4f', '#7a3b8f', '#e86a3a', '#4aa8e0', '#8a5a34', '#d43b6a', '#3f8a45'];
-  T.batch(tt, 'box', tieCols.map((c, i) => {
-    const a = -0.4 + (i * (Math.PI + 0.8)) / 9;
-    return { x: Math.cos(a) * 0.27, y: 0.785, z: -Math.sin(a) * 0.27, sx: 0.36, sy: 0.012, sz: 0.07, ry: a, color: c };
+  const tieTree = T.grp(tt, 0, 0.8, 0);
+  T.cyl(tieTree, 0.02, 0.02, 0.85, T.brass, 0, 0.425, 0, 8);
+  T.cyl(tieTree, 0.16, 0.2, 0.04, T.brass, 0, 0.02, 0, 16);
+  T.tor(tieTree, 0.34, 0.012, T.brass, 0, 0.82, 0).rotation.x = Math.PI / 2;
+  T.box(tieTree, 0.68, 0.012, 0.012, T.brass, 0, 0.82, 0);
+  T.sph(tieTree, 0.045, T.brass, 0, 0.87, 0);
+  T.batch(tieTree, 'box', tieCols.flatMap((c, i) => {
+    const a = (i * Math.PI * 2) / tieCols.length;
+    const at = { x: Math.cos(a) * 0.34, z: Math.sin(a) * 0.34, ry: Math.PI / 2 - a, color: c };
+    return [{ ...at, y: 0.54, sx: 0.1, sy: 0.5, sz: 0.02 }, { ...at, y: 0.8, sx: 0.06, sy: 0.05, sz: 0.035 }];
   }));
+
+  // 仕立ての作業台（正面）。扉が開くと、ミシンが カタカタ動いて布が流れ、手前の靴が 左右交互に足ぶみする
+  const wb = T.grp(g, 0, 0, 6.0);
+  T.box(wb, 2.0, 0.76, 0.66, '#5a4636', 0, 0.38, 0);
+  T.box(wb, 2.2, 0.06, 0.8, woodOf(b), 0, 0.79, 0);
+  // ミシン。遠くからでも分かるよう、実物よりずっと大きく、色も明るい
+  const sm = T.grp(wb, -0.25, 0.82, 0.05);
+  sm.scale.setScalar(1.35);
+  const blk = T.M('#2fa8a0', { roughness: 0.35 });
+  T.box(sm, 1.0, 0.07, 0.36, blk, 0, 0.035, 0);
+  T.box(sm, 0.2, 0.5, 0.26, blk, -0.38, 0.32, 0);
+  T.box(sm, 0.86, 0.17, 0.24, blk, 0.02, 0.56, 0);
+  T.box(sm, 0.2, 0.3, 0.26, blk, 0.36, 0.42, 0);
+  T.box(sm, 0.5, 0.04, 0.006, '#fffaf0', 0, 0.56, -0.124);
+  T.cyl(sm, 0.05, 0.05, 0.12, '#e8504a', 0.08, 0.71, 0, 12);
+  const needle = T.cyl(sm, 0.014, 0.014, 0.26, T.M('#d9dde2', { metalness: 0.5, roughness: 0.3 }), 0.36, 0.2, 0, 8);
+  const wheel = T.grp(sm, -0.5, 0.52, 0);
+  T.cyl(wheel, 0.15, 0.15, 0.05, T.brass, 0, 0, 0, 20).rotation.z = Math.PI / 2;
+  T.sph(wheel, 0.045, '#e8504a', -0.03, 0.12, 0);
+  // 布。しまの1組ぶん動かしたら元へ戻す（両はしは布の山と かごに隠れるので、流れ続けて見える）
+  T.box(wb, 0.7, 0.095, 0.36, woodOf(b), 0.77, 0.867, 0.05);
+  const STRIPE = 0.13;
+  const cloth = T.batch(wb, 'box', Array.from({ length: 12 }, (_, i) => ({ x: -0.22 + i * STRIPE, y: 0, z: 0, sx: STRIPE, sy: 0.012, sz: 0.3, color: i % 2 ? '#fffaf0' : '#4aa8e0' })));
+  cloth.position.set(0, 0.925, 0.05);
+  T.sph(wb, 0.16, '#4aa8e0', -0.2, 0.97, 0.05, 1.2, 0.6, 1.1);
+  T.cyl(wb, 0.3, 0.24, 1.0, '#c79a5e', 1.4, 0.5, 0.05, 14);
+  T.sph(wb, 0.26, '#4aa8e0', 1.4, 1.02, 0.05, 1, 0.55, 1);
+  // 靴の台
+  T.box(wb, 2.3, 0.16, 0.7, '#7a5a3c', 0, 0.08, -0.95);
+  T.box(wb, 2.36, 0.02, 0.74, T.brass, 0, 0.17, -0.95);
+  const feet = [];
+  ['#a8743c', '#1f1f24', '#7a2b22'].forEach((c, pair) => {
+    for (const sd of [-1, 1]) {
+      const f = T.grp(wb, (1 - pair) * 0.76 + sd * 0.17, 0.18, -0.95);
+      f.scale.setScalar(1.7);
+      T.sph(f, 0.1, c, 0, 0.065, 0, 0.8, 0.62, 1.7);
+      T.sph(f, 0.07, '#2a2622', 0, 0.11, 0.07, 0.8, 0.5, 0.9);
+      feet.push({ f, ph: pair * 1.1 + (sd > 0 ? 0 : Math.PI), pan: sd * 0.2, tap: pair === 1, down: true });
+    }
+  });
+  b.anims.push((t, dt, show, s) => {
+    const on = show >= 0 && show < 25;
+    const k = on ? 1 : 0.25;
+    tieTree.rotation.y += dt * (on ? 1.3 : 0.35);
+    needle.position.y = 0.2 + Math.abs(Math.sin(t * (on ? 20 : 5))) * 0.11;
+    sm.rotation.z = Math.sin(t * 40) * 0.012 * k;
+    wheel.rotation.x += dt * (on ? 14 : 3);
+    cloth.position.x = (t * (on ? 0.3 : 0.08)) % (STRIPE * 2);
+    for (const ft of feet) {
+      const lift = Math.max(0, Math.sin(t * 6.5 + ft.ph));
+      ft.f.position.y = 0.18 + lift * 0.16 * k;
+      ft.f.rotation.x = -lift * 0.3 * k;
+      const down = lift === 0;
+      if (down && !ft.down && ft.tap && show > 0.5 && show < 4.5) s?.sfx?.step('tile', 0.3, ft.pan);
+      ft.down = down;
+    }
+    if (hit(show, dt, 0.7)) s?.sfx?.melody([330, 392, 330, 392, 330, 392, 330, 392], { gap: 0.075, dur: 0.05, peak: 0.02, type: 'triangle' });
+  });
   const ht = roundTable(b, g, -1.9, 5.8, 0.55, 0.78, '#5a4636');
   hat(b, ht, -0.2, 0.8, 0.02, '#6f7480', '#1f1f24');
   hat(b, ht, 0.22, 0.8, -0.12, '#8a5a34', '#3a2a20');
@@ -1736,6 +1986,7 @@ function teddy(b, p, x, z, s = 1) {
 
 function kids(b) {
   const { T, g } = b;
+  const { THREE } = T;
   indoor(b, { wall: '#cfe8f7', floorTint: '#d9f0e2', ceil: '#fdfbf2' });
   g.userData.wallColor = '#eef3ea';
 
@@ -1849,17 +2100,72 @@ function kids(b) {
     T.box(abc, 0.38, 0.38, 0.38, c, x, y, 0);
     T.text(abc, ch, 0.3, 0.3, x, y, 0.192, { fg: '#ffffff', ry: 0, tw: 128 });
   });
-  const rk = T.grp(g, 2.6, 0, 0.6);
+  // ロケットの発射台（正面）。扉が開くと「3・2・1」で天井まで上がり、パラシュートで戻ってくる。来るたびに色が変わる
+  const pad = T.grp(g, 0, 0, 5.4);
+  T.cyl(pad, 0.62, 0.7, 0.12, '#8a8f98', 0, 0.06, 0, 24);
+  T.cyl(pad, 0.5, 0.5, 0.02, '#f6c443', 0, 0.13, 0, 24);
+  T.box(pad, 0.08, 1.5, 0.08, '#8a8f98', 0.72, 0.75, 0.1);
+  T.box(pad, 0.6, 0.6, 0.04, '#f6c443', 0.72, 1.75, 0.1);
+  const digits = ['3', '2', '1'].map((ch) => T.text(pad, ch, 0.5, 0.5, 0.72, 1.75, 0.075, { fg: '#ffffff', bg: '#e8504a', tw: 128 }));
+  const rk = T.grp(pad, 0, 0.14, 0);
+  rk.scale.setScalar(1.1);
+  const trim = new THREE.MeshStandardMaterial({ color: '#e8504a', roughness: 0.6 });
   T.cyl(rk, 0.17, 0.17, 0.75, '#ffffff', 0, 0.6, 0, 18);
-  T.cone(rk, 0.17, 0.34, '#e8504a', 0, 1.145, 0, 18);
+  T.cone(rk, 0.17, 0.34, trim, 0, 1.145, 0, 18);
   T.cyl(rk, 0.1, 0.15, 0.14, '#8a8f98', 0, 0.17, 0, 14);
-  T.disc(rk, 0.07, T.L('#8fd4f5'), 0, 0.78, 0.171, 0, 18);
-  T.tor(rk, 0.075, 0.015, '#4aa8e0', 0, 0.78, 0.17);
+  T.disc(rk, 0.07, T.L('#8fd4f5'), 0, 0.78, -0.171, Math.PI, 18);
+  T.tor(rk, 0.075, 0.015, '#4aa8e0', 0, 0.78, -0.17);
   for (let i = 0; i < 3; i++) {
     const fin = T.grp(rk, 0, 0.36, 0);
     fin.rotation.y = (i * Math.PI * 2) / 3 + 0.5;
-    T.box(fin, 0.03, 0.34, 0.22, '#e8504a', 0, 0, 0.24).rotation.x = -0.35;
+    T.box(fin, 0.03, 0.34, 0.22, trim, 0, 0, 0.24).rotation.x = -0.35;
   }
+  const flame = T.grp(rk, 0, 0.1, 0);
+  T.cone(flame, 0.13, 0.5, T.L('#ff9a3a'), 0, -0.25, 0, 12).rotation.x = Math.PI;
+  T.cone(flame, 0.07, 0.3, T.L('#fff1a8'), 0, -0.15, 0, 12).rotation.x = Math.PI;
+  const chute = T.grp(rk, 0, 1.3, 0);
+  T.sph(chute, 0.34, '#f6c443', 0, 0.42, 0, 1, 0.55, 1);
+  for (const sd of [-1, 1]) T.cyl(chute, 0.005, 0.005, 0.44, '#8a8f98', sd * 0.15, 0.2, 0, 5).rotation.z = sd * -0.6;
+  const smoke = Array.from({ length: 5 }, () => T.sph(pad, 0.16, T.L('#ffffff'), 0, 0.2, 0));
+  const TOP = HALL_TOP - 0.04 - (0.14 + 1.315 * 1.1);
+  b.anims.push((t, dt, show, s) => {
+    if (hit(show, dt, 0)) trim.color.set(['#e8504a', '#4aa8e0', '#5fbf6a'][visitOf(s, 3)]);
+    // 扉が開き始めて3秒ほどで天井に届くよう、数えるのは 0.5 秒ずつ
+    const up = show - 1.7;
+    // 数字: 3 → 2 → 1。飛んでいる間は消し、戻ってきたら 3 に戻す
+    const n = show < 0.7 || up > 9.4 ? 0 : show < 1.2 ? 1 : show < 1.7 ? 2 : -1;
+    digits.forEach((m, i) => {
+      m.visible = i === n;
+      m.scale.setScalar(show >= 0.2 ? 1 + 0.3 * Math.max(0, 1 - (show - [0.2, 0.7, 1.2][i]) * 4) : 1);
+    });
+    let y = 0;
+    let burn = show > 1.4 && up <= 0 ? 0.5 : 0;
+    let para = false;
+    if (up > 0 && up <= 1.2) {
+      y = TOP * (up / 1.2) ** 2;
+      burn = 1;
+    } else if (up > 1.2 && up <= 5) {
+      // 天井に こつん
+      y = TOP - Math.abs(Math.sin((up - 1.2) * 5)) * 0.09 * Math.exp(-(up - 1.2) * 1.2);
+      burn = up < 1.5 ? 1 : 0;
+    } else if (up > 5 && up <= 9) {
+      y = TOP * (1 - ease((up - 5) / 4));
+      para = true;
+    }
+    rk.position.y = 0.14 + y;
+    rk.rotation.z = para ? Math.sin(t * 2) * 0.1 : Math.sin(t * 30) * 0.012 * burn;
+    flame.visible = burn > 0;
+    flame.scale.set(burn, burn * (0.85 + Math.sin(t * 40) * 0.25), burn);
+    chute.visible = para;
+    const puff = clamp01((up + 0.2) / 1.6);
+    smoke.forEach((m, i) => {
+      m.visible = puff > 0 && puff < 1;
+      m.position.set(Math.cos(i * 1.257) * (0.3 + puff * 0.55), 0.22 + puff * 0.2, Math.sin(i * 1.257) * (0.3 + puff * 0.55));
+      m.scale.setScalar(0.4 + Math.sin(puff * Math.PI) * 1.1);
+    });
+    if (hit(show, dt, 0.2)) s?.sfx?.melody([587.3, 587.3, 587.3, 1174.7], { gap: 0.5, dur: 0.22, peak: 0.03 });
+    if (hit(show, dt, 1.75)) s?.sfx?.melody([392, 523.3, 659.3, 784, 1046.5, 1318.5], { gap: 0.1, dur: 0.3, peak: 0.02, type: 'triangle' });
+  });
   poster(b, { bg: '#4aa8e0', title: 'おもちゃ まつり', sub: '4F こども', art: ART.bear });
   hangSign(b, 6.2);
 }
@@ -1915,6 +2221,86 @@ function books(b) {
     T.cyl(pn, 0.05, 0.05, 0.9, c, 0, 0.45, 0, 6);
     T.cone(pn, 0.05, 0.12, '#f0d4a8', 0, 0.96, 0, 6);
     T.cone(pn, 0.02, 0.05, c, 0, 1.0, 0, 6);
+  });
+
+  // とびだす絵本（正面）。扉が開くと表紙がめくれて、中の絵が立ち上がり、ちょうが飛び出す。来るたびに お城・ふね・森
+  const st = T.grp(g, 0, 0, 5.7);
+  st.scale.setScalar(1.25);
+  T.box(st, 1.0, 0.62, 0.6, woodOf(b), 0, 0.31, 0.1);
+  const bk = T.grp(st, 0, 0.84, -0.03);
+  bk.rotation.x = -0.45;
+  T.box(bk, 1.7, 0.05, 1.05, '#8a5a34', 0, -0.03, 0);
+  const half = (sd) => {
+    const h = T.grp(bk, 0, 0.02, 0);
+    T.box(h, 0.72, 0.03, 0.9, '#c2412d', sd * 0.36, 0, 0);
+    T.box(h, 0.68, 0.012, 0.84, '#fffaf0', sd * 0.35, 0.02, 0);
+    return h;
+  };
+  half(-1);
+  // 見る人から左の半分。閉じているときは右の上にかぶさっている（裏が表紙）
+  const cover = half(1);
+  T.spot(cover, 0.2, '#f6c443', 0.36, -0.017, 0);
+  // 絵は奥と手前の2枚。ページに寝かせておき、根元を軸に起こす
+  const D = Math.PI / 2;
+  const SETS = [
+    [ // お城
+      { z: 0.2, box: [[0, 0.3, 0.26, 0.6, '#f7c6d4'], [0.36, 0.21, 0.2, 0.42, '#fbe0e8'], [-0.36, 0.21, 0.2, 0.42, '#fbe0e8'], [0, 0.4, 0.08, 0.12, '#7a5a8f']], tri: [[0, 0.73, 0.2, 0.26, '#e8504a'], [0.36, 0.53, 0.15, 0.22, '#9b7be0'], [-0.36, 0.53, 0.15, 0.22, '#9b7be0']] },
+      { z: -0.1, box: [[0, 0.12, 1.1, 0.24, '#fff1b8'], [0, 0.09, 0.18, 0.18, '#8a5a34'], ...[-0.44, -0.22, 0.22, 0.44].map((x) => [x, 0.28, 0.12, 0.08, '#fff1b8'])] },
+    ],
+    [ // ふね
+      { z: 0.2, box: [[0, 0.17, 0.74, 0.18, '#c2412d'], [0, 0.5, 0.035, 0.56, '#8a5a34']], tri: [[0.03, 0.5, 0.2, 0.44, '#ffffff'], [-0.1, 0.84, 0.06, 0.1, '#f6c443']], disc: [[0.48, 0.7, 0.13, '#ffd65a']] },
+      { z: -0.1, disc: [-0.52, -0.26, 0, 0.26, 0.52].map((x, i) => [x, 0.02, 0.17, i % 2 ? '#8fd4f5' : '#4aa8e0']) },
+    ],
+    [ // 森
+      { z: 0.2, box: [[-0.42, 0.14, 0.07, 0.28, '#8a5a34'], [0, 0.18, 0.08, 0.36, '#8a5a34'], [0.42, 0.12, 0.07, 0.24, '#8a5a34']], tri: [[-0.42, 0.5, 0.2, 0.5, '#3f9a55'], [0, 0.66, 0.24, 0.64, '#2f8048'], [0.42, 0.44, 0.2, 0.44, '#5fbf6a']] },
+      { z: -0.1, disc: [[-0.5, 0.06, 0.16, '#5fbf6a'], [0.5, 0.06, 0.18, '#3f9a55'], [0.05, 0.2, 0.15, '#c98f52'], [-0.06, 0.34, 0.06, '#c98f52'], [0.16, 0.34, 0.06, '#c98f52'], [0.05, 0.17, 0.07, '#f0d4a8'], [-0.26, 0.1, 0.06, '#f08db0'], [0.3, 0.1, 0.06, '#f6c443']] },
+    ],
+  ].map((layers) => {
+    const grp = T.grp(bk, 0, 0.05, 0);
+    grp.visible = false;
+    const hinges = layers.map(({ z, box = [], tri = [], disc = [] }, k) => {
+      const h = T.grp(grp, 0, k * 0.02, z);
+      h.rotation.x = D;
+      const o = { basic: true };
+      if (box.length) T.batch(h, 'box', box.map(([x, y, w, hh, color], i) => ({ x, y, z: -i * 0.004, sx: w, sy: hh, sz: 0.02, color })), o);
+      if (tri.length) T.batch(h, 'tri', tri.map(([x, y, r, hh, color]) => ({ x, y, z: 0, sx: r, sy: hh, sz: 0.012, color })), o);
+      if (disc.length) T.batch(h, 'cyl', disc.map(([x, y, r, color], i) => ({ x, y, z: -i * 0.004, sx: r, sy: 0.02, sz: r, rx: D, color })), o);
+      return h;
+    });
+    return { grp, hinges };
+  });
+  const fly = T.grp(g, 0, 1.3, 5.6);
+  // ちょうは羽を広げた形がこちらを向くように立てる（横から見ると線にしか見えない）
+  T.sph(fly, 0.025, '#3a2a20', 0, 0, 0, 1, 4.5, 1);
+  const wings = [-1, 1].map((sd) => {
+    const w = T.grp(fly, 0, 0, 0);
+    T.sph(w, 0.13, '#ff8a3a', sd * 0.14, 0.07, 0, 1, 1.05, 0.1);
+    T.sph(w, 0.09, '#f6c443', sd * 0.1, -0.1, 0, 1, 1, 0.1);
+    return w;
+  });
+  let story = -1;
+  b.anims.push((t, dt, show, s) => {
+    if (show >= 0 && story < 0) story = visitOf(s, SETS.length);
+    const op = ease(ramp(show, 0.5, 0.9));
+    cover.rotation.z = Math.PI * (1 - op);
+    // 閉じているときは右のページに重ならないよう、少し浮かせる
+    cover.position.y = 0.02 + 0.06 * (1 - op);
+    SETS.forEach((set, i) => {
+      set.grp.visible = i === story && show >= 1.3;
+      set.hinges.forEach((h, k) => {
+        h.rotation.x = D * (1 - pop(ramp(show, 1.3 + k * 0.35, 0.6)));
+      });
+    });
+    const out = show - 2.1;
+    fly.visible = out > 0;
+    const k = ease(clamp01(out / 1.2));
+    fly.position.set(Math.sin(out * 1.3) * 0.8 * k, 1.5 + k * 0.6 + Math.sin(out * 2.3) * 0.18, 5.5 - Math.sin(out * 0.9) * 0.3 * k);
+    fly.rotation.z = Math.sin(out * 1.3) * 0.25;
+    wings.forEach((w, i) => {
+      w.rotation.y = (i ? 1 : -1) * (0.55 + Math.sin(t * 16) * 0.6);
+    });
+    if (hit(show, dt, 0.5)) s?.sfx?.melody([392], { dur: 0.2, peak: 0.02, type: 'triangle' });
+    if (hit(show, dt, 1.3)) s?.sfx?.melody([784, 987.8, 1174.7, 1568], { gap: 0.13, dur: 0.4, peak: 0.025 });
   });
 
   // 地球儀（正面の奥）。ゆっくり回る
@@ -1992,6 +2378,40 @@ function living(b) {
     pend.forEach((p, i) => {
       p.rotation.z = Math.sin(t * 1.5 + i * 1.3) * k;
     });
+  });
+
+  // あかりの見本（正面）。扉が開くと、5つの灯りが音といっしょに順番につく。来るたびに つく順番が変わる
+  const heroLamps = [['cone', '#e8504a'], ['ball', '#f6c443'], ['drum', '#5fb7c8'], ['cone', '#9bd48a'], ['ball', '#f08db0']].map(([kind, c], i) => {
+    const drop = 1.15 + (i % 2) * 0.25;
+    const p = T.grp(g, 1.7 - i * 0.85, HALL_TOP, 5.8);
+    T.cyl(p, 0.006, 0.006, drop, '#3a342c', 0, -drop / 2, 0, 6);
+    if (kind === 'cone') T.cone(p, 0.26, 0.26, c, 0, -drop - 0.1, 0, 20);
+    else if (kind === 'ball') T.sph(p, 0.22, c, 0, -drop - 0.12, 0, 1, 0.75, 1);
+    else T.cyl(p, 0.2, 0.2, 0.24, c, 0, -drop - 0.1, 0, 20);
+    const bulb = new THREE.MeshBasicMaterial({ color: '#6b6457' });
+    T.sph(p, 0.085, bulb, 0, -drop - 0.27, 0);
+    const glow = T.quad(p, 1.5, 1.5, T.glow(tex.glowR, '#ffdf9a', 0), 0, -drop - 0.25, -0.1, Math.PI);
+    // 床に落ちる光の輪（同じ材質なので、灯りといっしょに明るくなる）
+    T.flat(p, 1.5, 1.5, glow.material, 0, 0.012 - HALL_TOP, 0);
+    return { p, bulb, glow, on: false };
+  });
+  let order = null;
+  b.anims.push((t, dt, show, s) => {
+    if (show >= 0 && !order) order = [[0, 1, 2, 3, 4], [4, 3, 2, 1, 0], [2, 1, 3, 0, 4]][visitOf(s, 3)];
+    heroLamps.forEach((l, i) => {
+      const at = 0.7 + (order ? order.indexOf(i) : 0) * 0.38;
+      const lit = pop(ramp(show, at, 0.25));
+      if (lit > 0 !== l.on) {
+        l.on = lit > 0;
+        l.bulb.color.set(l.on ? '#fff4cc' : '#6b6457');
+      }
+      l.glow.material.opacity = lit * (0.85 + Math.sin(t * 2.2 + i * 1.3) * 0.1);
+      l.glow.scale.setScalar(0.6 + lit * 0.4);
+      // ついた はずみで少しゆれる
+      const since = show - at;
+      l.p.rotation.z = Math.sin(t * 1.4 + i) * 0.025 + (since > 0 ? Math.sin(since * 8) * 0.12 * Math.exp(-since * 1.5) : 0);
+    });
+    if (hit(show, dt, 0.7)) s?.sfx?.melody([523.3, 659.3, 784, 1046.5, 1318.5], { gap: 0.38, dur: 0.6, peak: 0.03 });
   });
 
   // くつろぎの部屋（右）
@@ -2081,6 +2501,7 @@ function foodSamples(b, p, y, z, xs) {
 
 function restaurant(b) {
   const { T, g, tex } = b;
+  const { THREE } = T;
   indoor(b, { floorTint: '#e2cfb2', wall: '#efe3cf', runner: '#7a2b22' });
   g.userData.wallColor = '#f3e8d6';
 
@@ -2161,6 +2582,58 @@ function restaurant(b) {
     const sp = show >= 0 && show < 20 ? 1.0 : 0.3;
     soft.rotation.y += dt * sp;
     parf.rotation.y -= dt * sp;
+  });
+
+  // 大きな お子さまランチの見本（正面）。扉が開くと、ごはんの山に旗が ぴょこっと立つ。来るたびに旗の色が変わる
+  const kt = roundTable(b, g, 0, 5.7, 0.9, 0.66, '#fff6ea');
+  // 皿は見る人の方へ傾けて立てかける（目の高さが低いので、平らに置くと上が見えない）
+  T.box(kt, 0.5, 0.5, 0.3, '#fff6ea', 0, 0.9, 0.35);
+  const dish = T.grp(kt, 0, 0.98, 0);
+  dish.rotation.x = -0.6;
+  dish.scale.setScalar(1.4);
+  T.cyl(dish, 0.66, 0.5, 0.05, '#ffffff', 0, 0.025, 0, 32);
+  T.tor(dish, 0.66, 0.02, '#4aa8e0', 0, 0.05, 0).rotation.x = Math.PI / 2;
+  T.batch(dish, 'sph', [
+    { x: 0.2, y: 0.2, z: 0.1, sx: 0.26, sy: 0.2, sz: 0.26, color: '#f0a04a' },
+    { x: -0.28, y: 0.12, z: 0.12, sx: 0.2, sy: 0.09, sz: 0.16, color: '#7a4a28' },
+    { x: -0.28, y: 0.2, z: 0.12, sx: 0.09, sy: 0.03, sz: 0.07, color: '#d7302a' },
+    { x: -0.42, y: 0.12, z: -0.2, sx: 0.08, sy: 0.08, sz: 0.08, color: '#d7302a' },
+    { x: -0.16, y: 0.13, z: -0.34, sx: 0.09, sy: 0.09, sz: 0.09, color: '#5fb760' },
+    { x: -0.02, y: 0.11, z: -0.4, sx: 0.07, sy: 0.07, sz: 0.07, color: '#4fa552' },
+    { x: 0.44, y: 0.1, z: -0.2, sx: 0.07, sy: 0.06, sz: 0.2, ry: 0.5, color: '#e8a04a' },
+    { x: 0.53, y: 0.1, z: -0.37, sx: 0.05, sy: 0.03, sz: 0.06, color: '#e8504a' },
+  ]);
+  const pud = T.grp(dish, 0.14, 0.05, -0.3);
+  T.cyl(pud, 0.08, 0.12, 0.14, '#f6d56a', 0, 0.07, 0, 18);
+  T.cyl(pud, 0.082, 0.082, 0.025, '#8a4a22', 0, 0.15, 0, 18);
+  T.sph(pud, 0.03, '#d7302a', 0, 0.185, 0);
+  const pole = T.grp(dish, 0.2, 0.38, 0.1);
+  pole.rotation.x = 0.6;
+  T.cyl(pole, 0.012, 0.012, 0.42, '#f3e2b8', 0, 0.21, 0, 6);
+  const flag = T.grp(pole, 0, 0.32, 0);
+  const flagMat = new THREE.MeshStandardMaterial({ color: '#f6c443', roughness: 0.8 });
+  const markMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
+  // 三角の旗（国旗に見えない形にする）
+  const pennant = T.cone(flag, 0.13, 0.36, flagMat, -0.18, 0, 0, 4);
+  pennant.rotation.z = Math.PI / 2;
+  pennant.scale.z = 0.05;
+  T.disc(flag, 0.04, markMat, -0.1, 0, -0.012, Math.PI, 16);
+  const warm = steamPuffs(b, kt, [[0.25, 1.5, 0.1], [-0.4, 1.3, 0.1]]);
+  b.anims.push((t, dt, show, s) => {
+    if (hit(show, dt, 0)) {
+      const [fc, mc] = [['#f6c443', '#ffffff'], ['#4aa8e0', '#fff1a8'], ['#f08db0', '#ffffff']][visitOf(s, 3)];
+      flagMat.color.set(fc);
+      markMat.color.set(mc);
+    }
+    pole.scale.y = Math.max(0.001, pop(ramp(show, 1.0, 0.4)));
+    const un = pop(ramp(show, 1.3, 0.4));
+    flag.scale.x = Math.max(0.001, un);
+    flag.rotation.y = Math.sin(t * 5) * 0.35 * un;
+    const j = show >= 0 && show < 12 ? 1 : 0.3;
+    pud.scale.set(1 + Math.sin(t * 9) * 0.06 * j, 1 - Math.sin(t * 9) * 0.08 * j, 1 + Math.cos(t * 9) * 0.06 * j);
+    pud.rotation.z = Math.sin(t * 4.5) * 0.07 * j;
+    warm(t, ramp(show, 1.8, 0.6));
+    if (hit(show, dt, 1.0)) s?.sfx?.melody([784, 1046.5, 1318.5], { gap: 0.11, dur: 0.35, peak: 0.03, type: 'triangle' });
   });
 
   easel(b, -2.6, 0.75, ['ほんじつの', 'ランチ', 'オムライス'], { ry: 0, bg: '#7a2b22' });
@@ -2432,6 +2905,43 @@ function rooftop(b) {
     loose.rotation.z = Math.sin(t * 1.2) * 0.08 + (up > 0 ? 0.12 : 0);
   });
 
+  // しゃぼん玉の機械（道のわき）。扉が開くと、しゃぼん玉が扉の前を横切って空へ上がる
+  const bm = T.grp(g, 1.25, 0, 4.5);
+  T.box(bm, 0.5, 0.7, 0.5, '#4aa8e0', 0, 0.35, 0);
+  T.box(bm, 0.56, 0.06, 0.56, '#fffaf0', 0, 0.73, 0);
+  T.cyl(bm, 0.03, 0.03, 0.34, '#f4f7fb', -0.1, 0.93, 0, 8);
+  const wand = T.grp(bm, -0.14, 1.1, 0);
+  T.cyl(wand, 0.05, 0.05, 0.06, '#f6c443', 0, 0, 0, 12).rotation.z = Math.PI / 2;
+  for (let i = 0; i < 4; i++) T.tor(wand, 0.08, 0.014, '#f08db0', 0, Math.cos(i * 1.571) * 0.15, Math.sin(i * 1.571) * 0.15).rotation.y = Math.PI / 2;
+  // しゃぼん玉は1つの部品でまとめて描く（1つずつ別にすると描く回数が増える）
+  const NB = 18;
+  const bub = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 14, 10), new THREE.MeshStandardMaterial({ color: '#ffffff', transparent: true, opacity: 0.5, roughness: 0.08, emissive: '#8fc8ee', emissiveIntensity: 0.3, depthWrite: false }), NB);
+  bub.frustumCulled = false;
+  ['#ffd0e8', '#d0f0ff', '#e6d8ff', '#d8ffe0', '#fff6c8'].forEach((col, k) => {
+    for (let i = k; i < NB; i += 5) bub.setColorAt(i, c.set(col));
+  });
+  g.add(bub);
+  const m4 = new THREE.Matrix4();
+  const bp = new THREE.Vector3();
+  const bq = new THREE.Quaternion();
+  const bs = new THREE.Vector3();
+  b.anims.push((t, dt, show, s) => {
+    if (show >= 0) wand.rotation.x += dt * 3;
+    for (let i = 0; i < NB; i++) {
+      // 2.3 秒かけて次々に吹き出し、4.4 秒で空へ消える。5.2 秒ごとにくり返す
+      const age = show - 0.3 - i * 0.13;
+      const u = show >= 0 && age > 0 ? (age % 5.2) / 4.4 : 2;
+      const h1 = (i * 0.618) % 1;
+      const h2 = (i * 0.377) % 1;
+      const h3 = (i * 0.791) % 1;
+      bp.set(1.0 - u * (2.6 + h1 * 0.8), 1.1 + u * (1.2 + h2 * 1.5) + Math.sin(u * 9 + i) * 0.07, 4.5 - u * (0.6 + h3 * 1.6));
+      bs.setScalar(u < 1 ? (0.07 + h3 * 0.08) * Math.min(1, u * 10) : 0.0001);
+      bub.setMatrixAt(i, m4.compose(bp, bq, bs));
+    }
+    bub.instanceMatrix.needsUpdate = true;
+    if (hit(show, dt, 0.5)) s?.sfx?.melody([1568, 2093, 1760, 2349.3], { gap: 0.17, dur: 0.22, peak: 0.014 });
+  });
+
   // 旗の連なりと 外灯
   const flagCols = ['#e8504a', '#f6c443', '#4aa8e0', '#5fbf6a', '#f08db0', '#ffffff'];
   const flags = [];
@@ -2517,7 +3027,7 @@ export function tick(dtMs, state) {
   const watching = state.phase === 'arriving' || state.phase === 'alighting' || (state.phase === 'hall' && state.inCar);
   if (u.show < 0 && watching && state.doorF > 0.02) u.show = 0;
   else if (u.show >= 0) u.show += dt;
-  for (const a of u.anims) a(u.time, dt, u.show);
+  for (const a of u.anims) a(u.time, dt, u.show, state);
 }
 
 export default { buildHall, buildCar, buildScenery, tick };

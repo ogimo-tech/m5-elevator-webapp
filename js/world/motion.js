@@ -57,3 +57,29 @@ export function gazeYawAt({ elapsedMs, turnMs, returning, returnElapsedMs = 0, f
   const start = fromYaw ?? gazeYaw;
   return start + (Math.PI - start) * smooth(returnElapsedMs / turnMs);
 }
+
+// 歩きの進み具合 p0 → p1 の間でまたいだ足音の番号。count 歩を (k+0.5)/count の位置で鳴らす
+export function stepsCrossed(p0, p1, count) {
+  const out = [];
+  for (let k = 0; k < count; k++) {
+    const at = (k + 0.5) / count;
+    if (p0 < at && at <= p1) out.push(k);
+  }
+  return out;
+}
+
+// smooth(f) で歩くときの、その瞬間の速さ（0〜1）
+export function walkSpeed(f) {
+  const x = Math.min(1, Math.max(0, f));
+  return 4 * x * (1 - x);
+}
+
+// 乗り場は +z、かごは -z。扉の敷居（z=0 付近）をまたぐ1歩だけ金属の音にする
+export function stepKindAt(z, hallKind, carKind) {
+  if (z > -0.45 && z < 0.35) return 'sill';
+  return z > 0 ? hallKind : carKind;
+}
+
+export function crossedUp(prev, now, at) {
+  return prev < at && now >= at;
+}

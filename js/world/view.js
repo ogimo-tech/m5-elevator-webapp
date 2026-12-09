@@ -1,12 +1,18 @@
 // View: Director が呼ぶ表示の約束を実装する（扉・かごの移動・乗り降りの動き・表示・ボタン）。
 import * as THREE from 'three';
 import { buildWorld, CAR_INNER_Z } from './building.js';
-import { speedAt, doorEase, smooth, travelProgress, heightOf, gazeYawAt, shouldGaze, gazeReturnAt } from './motion.js';
+import {
+  speedAt, doorEase, smooth, travelProgress, heightOf, gazeYawAt, shouldGaze, gazeReturnAt,
+  stepsCrossed, walkSpeed, stepKindAt, crossedUp,
+} from './motion.js';
 
 const EYE_Y = 1.1;
 const HALL_Z = 3.0;
 const WALK_MS = 1600;
 const TURN_MS = 900;
+// 実際の歩幅で数えると 1.6 秒に7歩でせかせかするので、少なめに
+const WALK_STEPS = 5;
+const REWARD_AT_DOOR = 0.6;
 const CANDIDATE_COLOR = '#ffd27a';
 const CHOSEN_COLOR = '#ff9a2e';
 
@@ -42,6 +48,11 @@ export class View {
     this.playerFloor = scene.baseFloor;
     this.height = heightOf(scene.baseFloor, scene.floorHeight);
     this.gaze = null; // 移動中に外を向いている間の状態
+    this.visits = new Map(); // 階ごとの来た回数。背景が「来るたびに違う出来事」を選ぶのに使う
+    this.openedAt = null; // 扉が開き始めた時刻（閉まり始めたら null）
+    this.walkBob = 0;
+    this.passCount = 0;
+    this.travelUp = true;
     this.raycaster = new THREE.Raycaster();
     this.buttonMeshes = [...this.world.car.panel.buttons.values()];
 
@@ -59,6 +70,7 @@ export class View {
 
   setPlayerFloor(n) {
     this.playerFloor = n;
+    this.visits.set(n, (this.visits.get(n) ?? 0) + 1);
     this.world.setHallFloor(n);
   }
 
@@ -74,6 +86,10 @@ export class View {
     if (!el || !f) return;
     el.querySelector('.label').textContent = f.label;
     el.querySelector('.name').textContent = f.name;
+    // 階が変わったら数字をぽんと弾ませる（アニメを最初からやり直すため一度外して付け直す）
+    el.classList.remove('bump');
+    void el.offsetWidth;
+    el.classList.add('bump');
   }
 
   setPhase(phase) {
@@ -108,6 +124,10 @@ export class View {
     const h0 = heightOf(from, this.scene.floorHeight);
     const h1 = heightOf(to, this.scene.floorHeight);
     const gazeSpec = this.world.style.rideGaze;
+    if (hint.first) {
+      this.passCount = 0;
+      this.travelUp = h1 >= h0;
+    }
     if (riding && hint.first) {
       this.gaze = shouldGaze(gazeSpec, hint.totalMs ?? ms) ? { start: this.time, returning: false, returnAt: Infinity, done: null } : null;
     }
@@ -125,6 +145,8 @@ export class View {
         this.speed = 0;
         this.riding = false;
         this.ambient?.travel(false);
+      } else if (riding && this.scene.passChime) {
+        this.ambient?.pass(this.passCount++, this.travelUp);
       }
     });
     return step;
@@ -138,27 +160,63 @@ export class View {
 
   openDoors(ms) {
     this.ambient?.doorMotor(ms);
+    this.openedAt = this.time;
     const from = this.doorF;
-    return this.tween(ms, (f) => this.setDoors(from + (1 - from) * doorEase(f)));
+    const reward = this.phase === 'arriving' ? this.scene.reward : null;
+    return this.tween(ms, (f) => {
+      const prev = this.doorF;
+      this.setDoors(from + (1 - from) * doorEase(f));
+      // パネルの「ドアが開きます」の声の終わりごろに当たるよう、扉が6割開いたところで鳴らす
+      if (reward && crossedUp(prev, this.doorF, REWARD_AT_DOOR)) this.ambient?.reward(reward);
+    });
   }
 
   closeDoors(ms) {
     this.ambient?.doorMotor(ms);
+    this.openedAt = null;
     const from = this.doorF;
     return this.tween(ms, (f) => this.setDoors(from * (1 - doorEase(f))));
   }
 
   async walkIn() {
-    await this.tween(WALK_MS, (f) => { this.pose.z = HALL_Z + (this.carZ - HALL_Z) * smooth(f); });
-    await this.tween(TURN_MS, (f) => { this.pose.yaw = Math.PI * smooth(f); });
+    await this.walk(HALL_Z, this.carZ);
+    await this.turn(0);
     this.inCar = true;
   }
 
   async walkOut() {
     this.inCar = false;
-    await this.tween(WALK_MS, (f) => { this.pose.z = this.carZ + (HALL_Z - this.carZ) * smooth(f); });
-    await this.tween(TURN_MS, (f) => { this.pose.yaw = Math.PI + Math.PI * smooth(f); });
+    await this.walk(this.carZ, HALL_Z);
+    await this.turn(Math.PI);
     this.pose.yaw = 0;
+  }
+
+  // 歩く。足音は進み具合に合わせて鳴らし、左右の足で少し振る
+  walk(z0, z1) {
+    let prevP = 0;
+    return this.tween(WALK_MS, (f) => {
+      const p = smooth(f);
+      this.pose.z = z0 + (z1 - z0) * p;
+      const v = walkSpeed(f);
+      for (const k of stepsCrossed(prevP, p, WALK_STEPS)) {
+        const kind = stepKindAt(this.pose.z, this.world.hallStep, this.scene.car.step);
+        this.ambient?.step(kind, 0.5 + 0.5 * v, k % 2 ? 0.15 : -0.15);
+      }
+      prevP = p;
+      // 1歩ごとに上下する（歩数ぶんの山）
+      this.walkBob = f >= 1 ? 0 : v * Math.abs(Math.sin(p * WALK_STEPS * Math.PI));
+    });
+  }
+
+  turn(fromYaw) {
+    let scuffed = false;
+    return this.tween(TURN_MS, (f) => {
+      this.pose.yaw = fromYaw + Math.PI * smooth(f);
+      if (!scuffed && f >= 0.5) {
+        scuffed = true;
+        this.ambient?.step('scuff', 0.6);
+      }
+    });
   }
 
   onFloorPicked(cb) {
@@ -219,6 +277,11 @@ export class View {
       floor: this.playerFloor,
       doorF: this.doorF,
       phase: this.phase,
+      // 以下は背景の演出用。visit はこの階に来た回数（1から）、openMs は扉が開き始めてからの時間（閉まっていれば -1）
+      visit: this.visits.get(this.playerFloor) ?? 1,
+      openMs: this.openedAt === null ? -1 : this.time - this.openedAt,
+      up: this.travelUp,
+      sfx: this.ambient,
     });
     this.applyCamera();
     this.renderer.render(this.three, this.camera);
@@ -249,6 +312,7 @@ export class View {
 
   applyCamera() {
     let y = EYE_Y;
+    if (this.settings.shake) y -= 0.012 * this.walkBob;
     if (this.riding && this.settings.shake) {
       const t = this.time;
       y += this.speed * (0.003 * Math.sin((t / 250) * Math.PI * 2) + 0.0015 * Math.sin((t / 97) * Math.PI * 2));

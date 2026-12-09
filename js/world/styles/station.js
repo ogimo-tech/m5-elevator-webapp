@@ -497,6 +497,205 @@ function hazardBoard(kit, w, h) {
   });
 }
 
+// 土の中のかくし絵。移動中に扉の窓の正面を通る細い帯に置く（y は階の床からの高さ）。
+// 絵は1枚にまとめ、横に4つ並べた帯を階と左右で使い分ける
+const SOIL = { y0: 2.95, y1: 4.55, w: 0.3 };
+
+function soilMaterial(kit) {
+  const [CW, CH] = [128, 640];
+  const tex = paint(kit, CW * 4, CH, (ctx) => {
+    const rnd = kit.seededRandom(53);
+    const ink = '#3a2616';
+    const shape = (fill, path, lw = 3) => {
+      ctx.beginPath();
+      path();
+      if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+      if (lw) { ctx.strokeStyle = ink; ctx.lineWidth = lw; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke(); }
+    };
+    const oval = (x, y, rx, ry, fill, lw = 3, rot = 0) => shape(fill, () => ctx.ellipse(x, y, rx, ry, rot, 0, 7), lw);
+    const poly = (fill, pts, lw = 3) => shape(fill, () => { pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); }, lw);
+    const line = (pts, color, lw) => {
+      ctx.beginPath();
+      pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.strokeStyle = color;
+      ctx.lineWidth = lw;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+    };
+    const hollow = (x, y, rx, ry, c = '#3f2a1c') => oval(x, y, rx, ry, c, 0);
+    const twinkle = (x, y, r) => poly('#fffbe0', [[x, y - r], [x + r * 0.25, y - r * 0.25], [x + r, y], [x + r * 0.25, y + r * 0.25], [x, y + r], [x - r * 0.25, y + r * 0.25], [x - r, y], [x - r * 0.25, y - r * 0.25]], 0);
+
+    const PICS = {
+      carrots(x, y) {
+        for (const [dx, len, c] of [[-27, 150, '#ff8f2e'], [27, 118, '#fff7ea']]) {
+          for (const a of [-0.5, 0, 0.5]) oval(x + dx + a * 22, y - 78, 8, 20, '#5fae52', 3, a);
+          poly(c, [[x + dx - 20, y - 62], [x + dx + 20, y - 62], [x + dx + 3, y - 62 + len], [x + dx - 3, y - 62 + len]]);
+          for (const k of [0.2, 0.42, 0.62]) line([[x + dx - 12 + k * 10, y - 62 + len * k], [x + dx + 2, y - 60 + len * k]], ink, 2);
+        }
+      },
+      mole(x, y) {
+        hollow(x, y, 56, 78);
+        oval(x, y + 22, 40, 50, '#b98a5e');
+        oval(x, y + 36, 24, 28, '#ecd2ae', 2);
+        oval(x - 34, y + 20, 12, 9, '#ffb3b8', 2, -0.5);
+        oval(x + 34, y + 20, 12, 9, '#ffb3b8', 2, 0.5);
+        oval(x, y - 16, 34, 30, '#b98a5e');
+        shape('#ffd84a', () => { ctx.arc(x, y - 26, 34, Math.PI, 0); ctx.closePath(); });
+        oval(x, y - 44, 8, 8, '#fffbe0', 2);
+        oval(x - 13, y - 14, 4, 5, ink, 0);
+        oval(x + 13, y - 14, 4, 5, ink, 0);
+        oval(x, y - 2, 9, 7, '#ff8fa0', 2);
+      },
+      frog(x, y) {
+        hollow(x, y, 54, 46);
+        oval(x, y + 8, 38, 28, '#7ccf6a');
+        oval(x - 18, y - 18, 13, 12, '#7ccf6a');
+        oval(x + 18, y - 18, 13, 12, '#7ccf6a');
+        for (const s of [-1, 1]) shape(null, () => ctx.arc(x + s * 18, y - 18, 7, 0.1 * Math.PI, 0.9 * Math.PI), 3);
+        shape(null, () => ctx.arc(x, y + 6, 14, 0.15 * Math.PI, 0.85 * Math.PI), 3);
+        txt(ctx, 'z', x + 40, y - 30, 22, '#ffffff');
+        txt(ctx, 'z', x + 52, y - 46, 16, '#ffffff');
+      },
+      ants(x, y) {
+        line([[x - 58, y + 8], [x - 20, y - 4], [x + 20, y + 6], [x + 58, y - 6]], '#d9b48a', 40);
+        for (const dx of [-36, 0, 36]) {
+          const yy = y + (dx ? 2 : -4);
+          for (const [lx, ly] of [[-8, 10], [0, 12], [8, 10]]) line([[x + dx + lx * 0.5, yy], [x + dx + lx, yy + ly]], ink, 2);
+          oval(x + dx - 9, yy, 7, 6, ink, 0);
+          oval(x + dx, yy, 5, 5, ink, 0);
+          oval(x + dx + 9, yy - 2, 6, 6, ink, 0);
+          line([[x + dx + 12, yy - 6], [x + dx + 17, yy - 13]], ink, 2);
+        }
+      },
+      acorns(x, y) {
+        hollow(x, y, 56, 48);
+        for (const [dx, dy, r] of [[-26, 12, -0.3], [24, 14, 0.35], [0, -10, 0]]) {
+          ctx.save();
+          ctx.translate(x + dx, y + dy);
+          ctx.rotate(r);
+          oval(0, 6, 15, 19, '#d9973f');
+          shape('#7a4a26', () => { ctx.arc(0, -4, 17, Math.PI, 0); ctx.closePath(); });
+          line([[0, -21], [3, -28]], ink, 3);
+          ctx.restore();
+        }
+      },
+      worm(x, y) {
+        const pts = [];
+        for (let i = 0; i <= 12; i++) pts.push([x - 46 + i * 7.6, y + Math.sin(i * 0.9) * 13]);
+        line(pts, ink, 22);
+        line(pts, '#ff9fb0', 16);
+        oval(x + 40, pts[12][1] - 4, 2.5, 3, ink, 0);
+        oval(x + 48, pts[12][1] - 4, 2.5, 3, ink, 0);
+      },
+      dino(x, y) {
+        const bone = '#f4ead2';
+        for (let i = 0; i < 6; i++) oval(x + 30 - i * 11, y + 6 + i * 17, 9, 8, bone, 2);
+        for (let i = 1; i < 5; i++) line([[x + 22 - i * 11, y + 10 + i * 17], [x - 14 - i * 9, y + 26 + i * 15]], bone, 5);
+        oval(x - 8, y - 46, 44, 30, bone);
+        poly(bone, [[x - 50, y - 36], [x + 10, y - 26], [x + 4, y - 10], [x - 46, y - 16]]);
+        for (let i = 0; i < 5; i++) poly('#ffffff', [[x - 44 + i * 10, y - 22], [x - 36 + i * 10, y - 22], [x - 40 + i * 10, y - 12]], 2);
+        oval(x + 8, y - 52, 10, 10, '#5a4638', 2);
+        oval(x - 34, y - 46, 4, 3, '#5a4638', 0);
+      },
+      ammonite(x, y) {
+        oval(x, y, 46, 44, '#f1dfb8');
+        ctx.beginPath();
+        for (let a = 0; a < 15; a += 0.2) ctx.lineTo(x + Math.cos(a) * (42 - a * 2.6), y + Math.sin(a) * (40 - a * 2.5));
+        ctx.strokeStyle = '#a9743c';
+        ctx.lineWidth = 4;
+        ctx.stroke();
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * Math.PI * 2;
+          line([[x + Math.cos(a) * 30, y + Math.sin(a) * 29], [x + Math.cos(a) * 42, y + Math.sin(a) * 40]], '#a9743c', 2);
+        }
+      },
+      coins(x, y) {
+        for (const [dx, dy] of [[-32, 6], [30, 8], [0, -8]]) {
+          oval(x + dx, y + dy, 20, 15, '#ffcf3a');
+          oval(x + dx, y + dy, 11, 7, '#fff1a0', 0);
+        }
+        twinkle(x + 44, y - 20, 9);
+      },
+      chest(x, y) {
+        oval(x, y - 18, 52, 34, 'rgba(255,236,150,0.55)', 0);
+        poly('#8a4f24', [[x - 44, y - 30], [x + 44, y - 30], [x + 52, y - 74], [x - 52, y - 74]]);
+        shape('#ffd84a', () => { ctx.arc(x, y - 8, 40, Math.PI, 0); ctx.closePath(); });
+        poly('#57c7e8', [[x - 18, y - 34], [x - 8, y - 46], [x + 2, y - 34], [x - 8, y - 22]], 2);
+        poly('#ff7d9a', [[x + 10, y - 26], [x + 20, y - 38], [x + 30, y - 26], [x + 20, y - 14]], 2);
+        poly('#b3672c', [[x - 48, y - 8], [x + 48, y - 8], [x + 48, y + 62], [x - 48, y + 62]]);
+        for (const dx of [-30, 0, 30]) line([[x + dx, y - 8], [x + dx, y + 62]], '#ffd84a', 6);
+        oval(x, y + 20, 9, 11, '#ffd84a', 2);
+        twinkle(x - 40, y - 88, 11);
+        twinkle(x + 36, y - 94, 8);
+      },
+      gems(x, y) {
+        for (const [dx, dy, s, c] of [[-30, 12, 22, '#57c7e8'], [28, 10, 24, '#c58bf0'], [0, -12, 28, '#ff7d9a']]) {
+          poly(c, [[x + dx, y + dy - s], [x + dx + s * 0.7, y + dy - s * 0.3], [x + dx, y + dy + s], [x + dx - s * 0.7, y + dy - s * 0.3]]);
+          line([[x + dx - s * 0.7, y + dy - s * 0.3], [x + dx + s * 0.7, y + dy - s * 0.3]], '#ffffff', 2);
+        }
+        twinkle(x + 44, y - 30, 9);
+      },
+      key(x, y) {
+        line([[x - 14, y], [x + 46, y]], ink, 13);
+        line([[x + 28, y], [x + 28, y + 15]], ink, 12);
+        line([[x + 44, y], [x + 44, y + 15]], ink, 12);
+        line([[x - 14, y], [x + 46, y]], '#ffcf3a', 7);
+        line([[x + 28, y], [x + 28, y + 15]], '#ffcf3a', 6);
+        line([[x + 44, y], [x + 44, y + 15]], '#ffcf3a', 6);
+        shape(null, () => ctx.arc(x - 32, y, 17, 0, 7), 13);
+        ctx.strokeStyle = '#ffcf3a';
+        ctx.lineWidth = 7;
+        ctx.stroke();
+      },
+    };
+    // 左の帯は 下:大 中ほど:小 上:中、右の帯は 上:大 中ほど:中 下:小（目盛りと案内の板のすき間に合わせてある）
+    const SLOTS = [[540, 362, 98], [100, 298, 562]];
+    const COLS = [
+      { earth: ['#77604d', '#5f4c3e'], pics: ['chest', 'key', 'gems'] },
+      { earth: ['#77604d', '#5f4c3e'], pics: ['dino', 'ammonite', 'coins'] },
+      { earth: ['#b08055', '#8d6544'], pics: ['mole', 'ants', 'frog'] },
+      { earth: ['#b08055', '#8d6544'], pics: ['carrots', 'acorns', 'worm'] },
+    ];
+    COLS.forEach((col, c) => {
+      ctx.save();
+      ctx.translate(c * CW, 0);
+      ctx.beginPath();
+      ctx.rect(0, 0, CW, CH);
+      ctx.clip();
+      const g = ctx.createLinearGradient(0, 0, 0, CH);
+      g.addColorStop(0, col.earth[0]);
+      g.addColorStop(1, col.earth[1]);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, CW, CH);
+      for (let y = 60; y < CH; y += 110) {
+        ctx.beginPath();
+        for (let x = 0; x <= CW; x += 16) ctx.lineTo(x, y + Math.sin(x / 20 + c + y) * 7);
+        ctx.strokeStyle = 'rgba(40,26,16,0.22)';
+        ctx.lineWidth = 5;
+        ctx.stroke();
+      }
+      for (let i = 0; i < 46; i++) {
+        ctx.fillStyle = rnd() < 0.5 ? 'rgba(255,240,215,0.2)' : 'rgba(40,26,16,0.25)';
+        ctx.beginPath();
+        ctx.ellipse(rnd() * CW, rnd() * CH, 2 + rnd() * 6, 2 + rnd() * 4, rnd() * 3, 0, 7);
+        ctx.fill();
+      }
+      col.pics.forEach((name, i) => PICS[name](CW / 2, SLOTS[c % 2][i]));
+      ctx.restore();
+    });
+  });
+  return kit.mat('#ffffff', { map: tex, roughness: 0.95 });
+}
+
+function soilStrip(kit, R, col) {
+  R.soil ??= soilMaterial(kit);
+  const m = kit.plane(SOIL.w, SOIL.y1 - SOIL.y0, R.soil);
+  const uv = m.geometry.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setX(i, (col + uv.getX(i)) / 4);
+  return m;
+}
+
 // 1つの階のシャフト側の壁（かごの窓から見える面）。原点はその階の床
 function shaftFront(kit, R, scene, f, isTop) {
   const { THREE, OPEN_H, HALL_WALL } = kit;
@@ -510,7 +709,8 @@ function shaftFront(kit, R, scene, f, isTop) {
 
   // 扉の吊り金具の箱と、敷居の下の保護板
   g.add(kit.boxBetween(-dw / 2 - 0.14, dw / 2 + 0.14, OPEN_H + 0.02, OPEN_H + 0.3, z0 - 0.05, z0, R.steelDark));
-  g.add(kit.boxBetween(-dw / 2 - 0.1, dw / 2 + 0.1, -1.0, -0.02, z0 - 0.02, z0, R.steelDark));
+  // 保護板は短めにして、その上の壁をかくし絵の帯に空ける
+  g.add(kit.boxBetween(-dw / 2 - 0.1, dw / 2 + 0.1, SOIL.y1 - FH, -0.02, z0 - 0.02, z0, R.steelDark));
   g.add(at(hazardBoard(kit, dw + 0.2, 0.14), 0, -0.1, z0 - 0.021, Math.PI));
 
   const zs = z0 - 0.002;
@@ -529,6 +729,7 @@ function shaftFront(kit, R, scene, f, isTop) {
     });
     g.add(at(label, x, OPEN_H + 0.62, zs, Math.PI));
     if (isTop) continue;
+    g.add(at(soilStrip(kit, R, (scene.floors.indexOf(f) * 2 + (side > 0 ? 1 : 0)) % 4), x, (SOIL.y0 + SOIL.y1) / 2, z0 - 0.001, Math.PI));
     for (let k = 3; k < FH; k++) {
       const m = Math.round(y + k);
       const mark = board(kit, 0.3, 0.1, 192, (ctx, w, h) => {
@@ -550,7 +751,7 @@ function shaftFront(kit, R, scene, f, isTop) {
     g.add(at(guide, x, FH - 1.55 + (side > 0 ? 0 : 0.5), zs, Math.PI));
   }
   // 点検用の小さな明かり
-  const lamps = boxes(kit, R.glow('#fff3cf'), [-1, 1].map((s) => [0.12, 0.05, 0.03, s * 0.28, FH - 0.62, z0 - 0.015]));
+  const lamps = boxes(kit, R.glow('#fff3cf'), [-1, 1].map((s) => [0.12, 0.05, 0.03, s * 0.28, OPEN_H + 0.345, z0 - 0.015]));
   g.add(lamps);
   return g;
 }
@@ -1347,7 +1548,8 @@ function shuttle({ from, arrMs, accel, gone, openMs = 1200, closeMs = 1300, minD
   const s = { mode: 'away', t: 0, x: from, door: 0, runs: 0 };
   const set = (m) => { s.mode = m; s.t = 0; };
   s.reset = () => { set('away'); s.x = from; s.door = 0; };
-  s.step = (dt, wantArrive, wantLeave) => {
+  // canOpen が false の間は、止まったまま扉を開けずに待つ（エレベーターの扉が開くのに合わせるため）
+  s.step = (dt, wantArrive, wantLeave, canOpen = true) => {
     s.t += dt;
     if (s.mode === 'away') {
       s.x = from;
@@ -1359,6 +1561,7 @@ function shuttle({ from, arrMs, accel, gone, openMs = 1200, closeMs = 1300, minD
       if (u >= 1) set('opening');
     } else if (s.mode === 'opening') {
       s.x = 0;
+      if (!canOpen && s.door === 0) s.t = Math.min(s.t, 400);
       s.door = smooth((s.t - 500) / openMs);
       if (s.t > 500 + openMs) set('dwell');
     } else if (s.mode === 'dwell') {
@@ -1376,6 +1579,85 @@ function shuttle({ from, arrMs, accel, gone, openMs = 1200, closeMs = 1300, minD
   return s;
 }
 
+// ───── 案内役「もくもくん」（改札とホームで同じ形を使う） ─────
+
+// 足もとが原点で +z を向く。pose(はねる高さ, つぶれ具合, 手を上げる度合い, 時刻ms) で動かす
+function mokumo(kit, R) {
+  const { THREE } = kit;
+  R.moku ??= {
+    ball: new THREE.SphereGeometry(1, 16, 12),
+    white: kit.mat('#ffffff', { roughness: 0.9, emissive: '#8f9aa8', emissiveIntensity: 0.3 }),
+    teal: kit.mat(COL.line, { roughness: 0.5 }),
+    cap: new THREE.CylinderGeometry(0.105, 0.12, 0.075, 18),
+    brim: new THREE.CylinderGeometry(0.1, 0.1, 0.014, 18),
+    pin: kit.mat(COL.pin, { roughness: 0.5 }),
+    face: new THREE.MeshBasicMaterial({
+      transparent: true,
+      toneMapped: false,
+      map: paint(kit, 128, 128, (ctx, w) => {
+        ctx.clearRect(0, 0, w, w);
+        ctx.fillStyle = '#25343c';
+        for (const s of [-1, 1]) {
+          ctx.beginPath();
+          ctx.ellipse(w / 2 + s * 24, 54, 8, 10, 0, 0, 7);
+          ctx.fill();
+        }
+        ctx.fillStyle = '#ffffff';
+        for (const s of [-1, 1]) {
+          ctx.beginPath();
+          ctx.arc(w / 2 + s * 24 + 3, 50, 3, 0, 7);
+          ctx.fill();
+        }
+        ctx.strokeStyle = '#25343c';
+        ctx.lineWidth = 5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(w / 2, 66, 16, 0.18 * Math.PI, 0.82 * Math.PI);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255,140,160,0.85)';
+        for (const s of [-1, 1]) {
+          ctx.beginPath();
+          ctx.ellipse(w / 2 + s * 44, 74, 10, 7, 0, 0, 7);
+          ctx.fill();
+        }
+      }),
+    }),
+  };
+  const K = R.moku;
+  const group = new THREE.Group();
+  const body = new THREE.Group();
+  group.add(body);
+  const ball = (m, x, y, z, sx, sy = sx, sz = sx) => {
+    const b = new THREE.Mesh(K.ball, m);
+    b.position.set(x, y, z);
+    b.scale.set(sx, sy, sz);
+    body.add(b);
+    return b;
+  };
+  ball(K.white, 0, 0.3, 0, 0.25, 0.2, 0.2);
+  ball(K.white, -0.18, 0.25, 0, 0.15);
+  ball(K.white, 0.18, 0.25, 0, 0.15);
+  ball(K.white, 0.03, 0.43, -0.01, 0.15);
+  ball(K.teal, -0.09, 0.04, 0.03, 0.06, 0.04, 0.085);
+  ball(K.teal, 0.09, 0.04, 0.03, 0.06, 0.04, 0.085);
+  ball(K.white, 0.29, 0.27, 0.05, 0.055);
+  const hand = ball(K.white, -0.29, 0.27, 0.05, 0.055);
+  body.add(at(kit.plane(0.3, 0.3, K.face), 0, 0.3, 0.212));
+  // 駅員さんの帽子
+  const cap = new THREE.Mesh(K.cap, K.teal);
+  cap.position.set(0.03, 0.6, -0.01);
+  body.add(cap);
+  const brim = new THREE.Mesh(K.brim, K.pin);
+  brim.position.set(0.03, 0.565, 0.05);
+  body.add(brim);
+  const pose = (hop = 0, squash = 0, wave = 0, t = 0) => {
+    body.position.y = hop;
+    body.scale.set(1 + squash * 0.5, 1 - squash, 1 + squash * 0.5);
+    hand.position.set(-0.29 - 0.05 * wave + 0.07 * wave * Math.sin(t / 90), 0.27 + 0.24 * wave, 0.05 + 0.06 * wave);
+  };
+  return { group, pose };
+}
+
 // ───── B2 ホーム ─────
 
 const CAR_L = 15.6;
@@ -1384,86 +1666,129 @@ const DOOR_OFF = [-5.2, 0, 5.2];
 const TRAIN_Z = 6.95;
 const TRAIN_W = 2.8;
 
-function trainSideTexture(kit) {
-  return kit.canvasTexture(1024, 256, (ctx, w, h) => {
-    const X = (m) => ((m + CAR_L / 2) / CAR_L) * w;
-    const Y = (m) => ((2.55 - m) / 2.7) * h;
-    const R = (x0, x1, y0, y1) => [X(x0), Y(y1), X(x1) - X(x0), Y(y0) - Y(y1)];
-    ctx.fillStyle = '#eef1f2';
-    ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = 'rgba(120,130,140,0.18)';
-    for (const y of [2.3, 2.05, 0.4, 0.2]) ctx.fillRect(0, Y(y), w, 1.5);
-    ctx.fillStyle = '#c4cace';
-    ctx.fillRect(0, 0, w, Y(2.42));
-    ctx.fillStyle = '#4b5258';
-    ctx.fillRect(0, Y(0), w, h - Y(0));
-    // 路線の帯: 青緑＋レモン色の細線＋くも
-    ctx.fillStyle = COL.line;
+// 来るたびに少し違う電車。帯の色ちがい3つと、5回に1回の「もくもくん号」
+const TRAIN_LOOKS = [
+  { band: COL.line, pin: COL.pin },
+  { band: '#f08a3c', pin: '#fff3c4' },
+  { band: '#e8679a', pin: '#ffe58a' },
+];
+const TRAIN_SPECIAL = { band: '#58b2ea', pin: '#ffffff', special: true };
+// 発車の合図。この駅だけの3つの音
+const DEPART_NOTES = [880.0, 740.0, 1174.7];
+
+function drawTrainSide(ctx, w, h, look) {
+  const X = (m) => ((m + CAR_L / 2) / CAR_L) * w;
+  const Y = (m) => ((2.55 - m) / 2.7) * h;
+  const R = (x0, x1, y0, y1) => [X(x0), Y(y1), X(x1) - X(x0), Y(y0) - Y(y1)];
+  // 絵は横に引きのばして貼られるので、雲は横を縮めて描く
+  const puff = (m, y, s) => {
+    ctx.save();
+    ctx.translate(X(m), Y(y));
+    ctx.scale(0.7, 1);
+    cloud(ctx, 0, 0, s, '#ffffff', true);
+    ctx.restore();
+  };
+  ctx.fillStyle = look.special ? '#dff2ff' : '#eef1f2';
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = 'rgba(120,130,140,0.18)';
+  for (const y of [2.3, 2.05, 0.4, 0.2]) ctx.fillRect(0, Y(y), w, 1.5);
+  ctx.fillStyle = '#c4cace';
+  ctx.fillRect(0, 0, w, Y(2.42));
+  ctx.fillStyle = '#4b5258';
+  ctx.fillRect(0, Y(0), w, h - Y(0));
+  if (look.special) {
+    // 空色の車体に、顔のある大きな雲
+    const sky = ctx.createLinearGradient(0, Y(0.92), 0, Y(0.04));
+    sky.addColorStop(0, '#c9ebfc');
+    sky.addColorStop(1, '#63bbef');
+    ctx.fillStyle = sky;
+    ctx.fillRect(...R(-CAR_L / 2, CAR_L / 2, 0.04, 0.92));
+    for (const m of [-6.75, -3.5, -1.75, 1.75, 3.5, 6.75]) puff(m, 0.47, 94);
+    ['#ff6b6b', '#ffb04a', '#ffe14a', '#6bd17a', '#5db4ea', '#9a7be0'].forEach((c, i) => {
+      ctx.fillStyle = c;
+      ctx.fillRect(...R(-CAR_L / 2, CAR_L / 2, 2.38 - (i + 1) * 0.025, 2.38 - i * 0.025));
+    });
+  } else {
+    // 路線の帯: 色＋細線＋くも
+    ctx.fillStyle = look.band;
     ctx.fillRect(...R(-CAR_L / 2, CAR_L / 2, 0.5, 0.8));
-    ctx.fillStyle = COL.pin;
+    ctx.fillStyle = look.pin;
     ctx.fillRect(...R(-CAR_L / 2, CAR_L / 2, 0.82, 0.86));
     for (let m = -6.5; m < 7; m += 2.6) cloud(ctx, X(m), Y(0.66), 26, 'rgba(255,255,255,0.9)');
-    ctx.fillStyle = COL.line;
+    ctx.fillStyle = look.band;
     ctx.fillRect(...R(-CAR_L / 2, CAR_L / 2, 2.3, 2.38));
+  }
 
-    const win = (x0, x1) => {
-      const [rx, ry, rw, rh] = R(x0, x1, 0.95, 1.9);
-      rr(ctx, rx - 3, ry - 3, rw + 6, rh + 6, 8, '#30363c');
-      const g = ctx.createLinearGradient(0, ry, 0, ry + rh);
-      g.addColorStop(0, '#fffbe9');
-      g.addColorStop(1, '#f6ecd2');
-      rr(ctx, rx, ry, rw, rh, 6, g);
-      // 向こう側の窓・つり革・座席の背
-      ctx.fillStyle = 'rgba(120,170,190,0.45)';
-      ctx.fillRect(rx + rw * 0.12, ry + rh * 0.22, rw * 0.76, rh * 0.42);
-      ctx.fillStyle = '#d9dde0';
-      ctx.fillRect(rx, ry + rh * 0.12, rw, 2);
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2;
-      for (let x = rx + 10; x < rx + rw - 4; x += 13) {
-        ctx.fillStyle = '#b9c0c4';
-        ctx.fillRect(x, ry + rh * 0.12, 1.5, rh * 0.12);
-        ctx.beginPath();
-        ctx.arc(x + 0.5, ry + rh * 0.3, 3.2, 0, 7);
-        ctx.strokeStyle = '#f7f7f7';
-        ctx.stroke();
-      }
-      rr(ctx, rx + 2, ry + rh * 0.76, rw - 4, rh * 0.24, 5, COL.lineDark);
-      ctx.fillStyle = COL.line;
-      for (let x = rx + 4; x < rx + rw - 16; x += 21) rr(ctx, x, ry + rh * 0.78, 18, rh * 0.2, 4, COL.line);
-    };
-    for (const [a, b] of [[-4.3, -2.72], [-2.52, -0.94], [0.94, 2.52], [2.72, 4.3], [-7.35, -6.12], [6.12, 7.35]]) win(a, b);
-    // 扉の向こうに見える車内
-    for (const c of DOOR_OFF) {
-      const [rx, ry, rw, rh] = R(c - 0.65, c + 0.65, 0.03, 1.95);
-      rr(ctx, rx - 4, ry - 4, rw + 8, rh + 4, 6, '#30363c');
-      const g = ctx.createLinearGradient(0, ry, 0, ry + rh);
-      g.addColorStop(0, '#fff9e4');
-      g.addColorStop(0.75, '#f3e9d0');
-      g.addColorStop(0.76, '#b9b2a2');
-      g.addColorStop(1, '#a7a091');
-      ctx.fillStyle = g;
-      ctx.fillRect(rx, ry, rw, rh);
-      ctx.fillStyle = '#dfe3e5';
-      ctx.fillRect(rx + rw * 0.18, ry + rh * 0.08, rw * 0.64, rh * 0.68);
-      ctx.fillStyle = 'rgba(120,170,190,0.55)';
-      ctx.fillRect(rx + rw * 0.24, ry + rh * 0.14, rw * 0.22, rh * 0.3);
-      ctx.fillRect(rx + rw * 0.54, ry + rh * 0.14, rw * 0.22, rh * 0.3);
-      ctx.fillStyle = '#c9ced1';
-      ctx.fillRect(rx + rw * 0.49, ry + rh * 0.05, 3, rh * 0.7);
-      ctx.fillStyle = COL.exit;
-      ctx.fillRect(rx, ry + rh - 7, rw, 7);
+  const win = (x0, x1) => {
+    const [rx, ry, rw, rh] = R(x0, x1, 0.95, 1.9);
+    rr(ctx, rx - 3, ry - 3, rw + 6, rh + 6, 8, '#30363c');
+    const g = ctx.createLinearGradient(0, ry, 0, ry + rh);
+    g.addColorStop(0, '#fffbe9');
+    g.addColorStop(1, '#f6ecd2');
+    rr(ctx, rx, ry, rw, rh, 6, g);
+    // 向こう側の窓・つり革・座席の背
+    ctx.fillStyle = 'rgba(120,170,190,0.45)';
+    ctx.fillRect(rx + rw * 0.12, ry + rh * 0.22, rw * 0.76, rh * 0.42);
+    ctx.fillStyle = '#d9dde0';
+    ctx.fillRect(rx, ry + rh * 0.12, rw, 2);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    for (let x = rx + 10; x < rx + rw - 4; x += 13) {
+      ctx.fillStyle = '#b9c0c4';
+      ctx.fillRect(x, ry + rh * 0.12, 1.5, rh * 0.12);
+      ctx.beginPath();
+      ctx.arc(x + 0.5, ry + rh * 0.3, 3.2, 0, 7);
+      ctx.strokeStyle = '#f7f7f7';
+      ctx.stroke();
     }
+    rr(ctx, rx + 2, ry + rh * 0.76, rw - 4, rh * 0.24, 5, COL.lineDark);
+    ctx.fillStyle = COL.line;
+    for (let x = rx + 4; x < rx + rw - 16; x += 21) rr(ctx, x, ry + rh * 0.78, 18, rh * 0.2, 4, COL.line);
+    // ホームドアより上に見えるのは窓なので、もくもくん号は窓から雲のお客さんがのぞく
+    if (look.special) puff((x0 + x1) / 2, 1.36, 78);
+  };
+  for (const [a, b] of [[-4.3, -2.72], [-2.52, -0.94], [0.94, 2.52], [2.72, 4.3], [-7.35, -6.12], [6.12, 7.35]]) win(a, b);
+  // 扉の向こうに見える車内
+  for (const c of DOOR_OFF) {
+    const [rx, ry, rw, rh] = R(c - 0.65, c + 0.65, 0.03, 1.95);
+    rr(ctx, rx - 4, ry - 4, rw + 8, rh + 4, 6, '#30363c');
+    const g = ctx.createLinearGradient(0, ry, 0, ry + rh);
+    g.addColorStop(0, '#fff9e4');
+    g.addColorStop(0.75, '#f3e9d0');
+    g.addColorStop(0.76, '#b9b2a2');
+    g.addColorStop(1, '#a7a091');
+    ctx.fillStyle = g;
+    ctx.fillRect(rx, ry, rw, rh);
+    ctx.fillStyle = '#dfe3e5';
+    ctx.fillRect(rx + rw * 0.18, ry + rh * 0.08, rw * 0.64, rh * 0.68);
+    ctx.fillStyle = 'rgba(120,170,190,0.55)';
+    ctx.fillRect(rx + rw * 0.24, ry + rh * 0.14, rw * 0.22, rh * 0.3);
+    ctx.fillRect(rx + rw * 0.54, ry + rh * 0.14, rw * 0.22, rh * 0.3);
+    ctx.fillStyle = '#c9ced1';
+    ctx.fillRect(rx + rw * 0.49, ry + rh * 0.05, 3, rh * 0.7);
+    ctx.fillStyle = COL.exit;
+    ctx.fillRect(rx, ry + rh - 7, rw, 7);
+  }
+  if (!look.special) {
     txt(ctx, `${ST.code} 1207`, X(6.75), Y(0.28), 15, '#39424a');
     txt(ctx, `${ST.code} 1207`, X(-6.75), Y(0.28), 15, '#39424a');
-  });
+  }
 }
 
 function buildTrain(kit, R) {
   const { THREE } = kit;
   const train = new THREE.Group();
-  const side = trainSideTexture(kit);
+  const side = kit.canvasTexture(1024, 256, (ctx, w, h) => drawTrainSide(ctx, w, h, TRAIN_LOOKS[0]));
   side.wrapS = THREE.ClampToEdgeWrapping;
+  // 帯の色は電車ごとに塗り替えるので、駅の帯（R.lineMat）とは別の材質にする
+  const bandMat = kit.mat(COL.line, { roughness: 0.5 });
+  const pinMat = kit.mat(COL.pin);
+  const dress = (look) => {
+    drawTrainSide(side.image.getContext('2d'), side.image.width, side.image.height, look);
+    side.needsUpdate = true;
+    bandMat.color.set(look.band);
+    pinMat.color.set(look.pin);
+  };
   // 車内の明かりが窓から漏れて見えるよう、同じ絵で少し光らせる
   const sideMat = new THREE.MeshStandardMaterial({ map: side, roughness: 0.45, metalness: 0.1, emissive: '#ffffff', emissiveMap: side, emissiveIntensity: 0.42 });
   const endMat = kit.mat('#d5dadd', { roughness: 0.5 });
@@ -1478,8 +1803,8 @@ function buildTrain(kit, R) {
     const g = new THREE.Group();
     g.add(kit.box(0.08, 2.7, TRAIN_W, endMat, 0.04, 1.2, 0));
     g.add(kit.box(0.02, 1.2, TRAIN_W - 0.3, R.blackGlass, 0.09, 1.68, 0));
-    g.add(kit.box(0.02, 0.5, TRAIN_W, R.lineMat, 0.09, 0.62, 0));
-    g.add(kit.box(0.022, 0.05, TRAIN_W, kit.mat(COL.pin), 0.09, 0.9, 0));
+    g.add(kit.box(0.02, 0.5, TRAIN_W, bandMat, 0.09, 0.62, 0));
+    g.add(kit.box(0.022, 0.05, TRAIN_W, pinMat, 0.09, 0.9, 0));
     g.add(kit.box(0.3, 0.5, 1.2, dark, 0.1, -0.35, 0));
     const led = board(kit, 1.5, 0.26, 384, (ctx, w, h) => {
       ctx.fillStyle = '#050607';
@@ -1516,8 +1841,8 @@ function buildTrain(kit, R) {
         const leaf = new THREE.Group();
         leaf.add(kit.box(0.65, 1.92, 0.03, leafMat, 0, 0, 0));
         leaf.add(kit.box(0.4, 0.85, 0.034, leafWin, 0, 0.42, 0));
-        leaf.add(kit.box(0.65, 0.3, 0.034, R.lineMat, 0, -0.34, 0));
-        leaf.add(kit.box(0.65, 0.04, 0.036, kit.mat(COL.pin), 0, -0.15, 0));
+        leaf.add(kit.box(0.65, 0.3, 0.034, bandMat, 0, -0.34, 0));
+        leaf.add(kit.box(0.65, 0.04, 0.036, pinMat, 0, -0.15, 0));
         leaf.position.set(c + s * 0.325, 0.99, zNear - 0.018);
         leaf.userData = { closed: c + s * 0.325, open: c + s * 0.955 };
         car.add(leaf);
@@ -1526,8 +1851,15 @@ function buildTrain(kit, R) {
     }
     train.add(car);
   });
+  // 運転士のもくもくん。止まって扉が開くと、エレベーターの正面の扉に出てきて手を振る
+  // （運転席は 24m 先に止まり、エレベーターの扉からは見えないため）
+  const driver = mokumo(kit, R);
+  driver.group.position.set(0, 0, zNear - 0.3);
+  driver.group.rotation.y = Math.PI;
+  driver.group.visible = false;
+  train.add(driver.group);
   train.position.z = TRAIN_Z;
-  return { train, leaves };
+  return { train, leaves, dress, driver };
 }
 
 function platform(kit, R, scene, f, anim) {
@@ -1696,13 +2028,16 @@ function platform(kit, R, scene, f, anim) {
   });
   g.add(at(out, 6.2, 2.62, 3.2, Math.PI));
 
-  const { train, leaves } = buildTrain(kit, R);
+  const { train, leaves, dress, driver } = buildTrain(kit, R);
   train.visible = false;
   g.add(train);
 
-  const sh = shuttle({ from: 58, arrMs: 5200, accel: 1.7, gone: 78 });
+  const sh = shuttle({ from: 58, arrMs: 4600, accel: 1.7, gone: 78 });
+  const fy = floorY(scene, f.n);
+  const lowest = f.n === scene.floors[0].n;
   let boardT = 0;
   let blinkT = 0;
+  let lastVisit = 0;
   anim.tick = (dt, s, visible) => {
     if (!visible) {
       sh.reset();
@@ -1710,10 +2045,27 @@ function platform(kit, R, scene, f, anim) {
       return;
     }
     const here = s.floor === f.n;
+    if (here) lastVisit = s.visit;
     const coming = here && s.phase === 'arriving';
+    // いちばん下の階へ下りて来たら、ここに着くと決まっている。扉が開く前から電車を走らせておき、
+    // 扉が開いて3秒ほどのうちに「電車が止まる → 扉が開く → 運転士が手を振る」が正面で起きるようにする
+    const nearing = lowest && !here && s.phase === 'riding' && s.inCar && !s.up && s.height < fy + 4;
+    const byLift = nearing || coming;
     const idle = here && s.phase !== 'riding' && !coming && sh.t > (sh.runs ? 14000 : 500);
     boardT = here && s.phase === 'boarding' && s.inCar ? boardT + dt : 0;
-    sh.step(dt, (coming && s.doorF > 0.02) || idle, boardT > 1200 || s.phase === 'riding' || !here || sh.t > 30000);
+    const was = sh.mode;
+    sh.step(dt, byLift || idle, boardT > 1200 || s.phase === 'riding' || !here || sh.t > 30000, !(nearing || (coming && s.openMs < 200)));
+    if (was === 'away' && sh.mode === 'arriving') {
+      // 乗っている間の s.visit は出発した階の回数なので、この階のぶんは前に来たときの数から数える
+      const v = here ? s.visit : lastVisit + 1;
+      dress(byLift && v % 5 === 0 ? TRAIN_SPECIAL : TRAIN_LOOKS[(v - 1 + (byLift ? 0 : sh.runs + 1)) % TRAIN_LOOKS.length]);
+    }
+    if (was === 'dwell' && sh.mode === 'closing' && (here || s.inCar)) s.sfx?.melody(DEPART_NOTES, { gap: 0.24, dur: 0.7, peak: 0.03 });
+    driver.group.visible = sh.door > 0.03;
+    if (driver.group.visible) {
+      driver.group.scale.setScalar(1.4 * smooth(sh.door * 1.6));
+      driver.pose(0.08 * Math.abs(Math.sin(blinkT / 230)), 0, sh.mode === 'closing' ? 0 : 1, blinkT);
+    }
     train.visible = sh.mode !== 'away';
     train.position.x = sh.x;
     for (const l of leaves) l.position.x = l.userData.closed + (l.userData.open - l.userData.closed) * sh.door;
@@ -1847,6 +2199,7 @@ function concourse(kit, R, scene, f, anim) {
   const tops = [];
   const pads = [];
   const xs = [-3.3, -2.4, -1.5, -0.6, 0.3, 1.55, 2.45];
+  const WIDE = 4;
   const ok = new THREE.MeshBasicMaterial({ color: '#35d26b', toneMapped: false });
   const ng = new THREE.MeshBasicMaterial({ color: '#ff4a3d', toneMapped: false });
   const okItems = [];
@@ -1869,6 +2222,37 @@ function concourse(kit, R, scene, f, anim) {
     g.add(at(a, x, 0.72, GATE_Z - 0.863, Math.PI));
   });
   ngItems.forEach(([, , , x]) => g.add(kit.box(0.11, 0.03, 0.004, kit.mat('#ffffff'), x, 0.72, GATE_Z - 0.863)));
+  // 通路の小さな板。広い通路の2枚だけ、もくもくんがタッチすると手前へ開く
+  const flapMat = kit.mat(COL.line, { roughness: 0.45 });
+  const FLAP_Z = GATE_Z + 0.3;
+  const shut = [];
+  const flaps = [];
+  xs.slice(0, -1).forEach((x, i) => {
+    const [a, b] = [x + 0.14, xs[i + 1] - 0.14];
+    const len = (b - a) / 2 - 0.015;
+    for (const dir of [1, -1]) {
+      const hx = dir > 0 ? a : b;
+      if (i !== WIDE) {
+        shut.push([len, 0.3, 0.035, hx + (dir * len) / 2, 0.62, FLAP_Z]);
+        continue;
+      }
+      const hinge = new THREE.Group();
+      hinge.add(kit.box(len, 0.3, 0.035, flapMat, (dir * len) / 2, 0, 0));
+      hinge.position.set(hx, 0.62, FLAP_Z);
+      hinge.userData.dir = dir;
+      g.add(hinge);
+      flaps.push(hinge);
+    }
+  });
+  g.add(boxes(kit, flapMat, shut));
+  // 広い通路を出てくるときにタッチするところ（ホーム側）と、タッチしたときの光
+  const touchMat = new THREE.MeshBasicMaterial({ color: '#39a8ff', toneMapped: false });
+  const TOUCH = [xs[WIDE + 1], 0.985, GATE_Z + 0.55];
+  g.add(kit.box(0.17, 0.03, 0.22, touchMat, ...TOUCH));
+  const flash = new THREE.Mesh(new THREE.CircleGeometry(0.2, 24), new THREE.MeshBasicMaterial({
+    color: '#4dff8a', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+  }));
+  g.add(at(flash, TOUCH[0], 1.16, TOUCH[2], Math.PI));
   // 柵と駅員さんの窓口
   g.add(kit.box(HALF - 2.6, 0.9, 0.06, R.pane, (HALF + 2.6) / 2, 0.5, GATE_Z - 0.6));
   g.add(kit.box(HALF - 2.6, 0.05, 0.08, R.steelPolish, (HALF + 2.6) / 2, 0.98, GATE_Z - 0.6));
@@ -1949,10 +2333,110 @@ function concourse(kit, R, scene, f, anim) {
     ['ゆうやけ線', 'にじいろ港'].forEach((s, i) => txt(ctx, s, w * (0.6 + i * 0.24), 160, 20, '#b85e1c'));
   }, { lit: true });
   g.add(at(fare, wx + 0.46, 2.6, 3.3, Math.PI / 2));
-  // えきスタンプの台
-  g.add(kit.box(0.6, 0.85, 0.5, kit.mat('#c98f4e', { roughness: 0.6 }), -HALF + 0.5, 0.425, 5.95));
-  const stamp = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.12, 16), kit.mat('#d6332a'));
-  g.add(at(stamp, -HALF + 0.5, 0.91, 5.95));
+  // えきスタンプの台。扉が開くと正面の右手に見え、降りて振り返るときにすぐ横を通る場所に置く。
+  // 台は扉の方へ傾けてあり、スタンプがひとりでに押されて、押した絵の紙がふわりと浮かぶ
+  const stampG = new THREE.Group();
+  stampG.position.set(-1.3, 0, 4.9);
+  stampG.rotation.y = Math.PI - 0.2;
+  g.add(stampG);
+  const wood = kit.mat('#c98f4e', { roughness: 0.6 });
+  stampG.add(kit.box(0.5, 0.8, 0.4, wood, 0, 0.4, 0));
+  const desk = new THREE.Group();
+  desk.position.set(0, 0.86, 0.02);
+  desk.rotation.x = -(Math.PI / 2 - 0.6);
+  stampG.add(desk);
+  desk.add(kit.box(0.56, 0.5, 0.04, wood, 0, 0, -0.02));
+  desk.add(at(kit.plane(0.36, 0.36, kit.mat('#fffdf4', { roughness: 0.8 })), 0, 0, 0.002));
+  // 押す絵は 電車・バス・くも・ほし の4つ。1枚にまとめて描き、来た回数でずらして見せる
+  const inkTex = paint(kit, 512, 128, (ctx) => {
+    const red = '#d6332a';
+    for (let k = 0; k < 4; k++) {
+      ctx.save();
+      ctx.translate(k * 128, 0);
+      ctx.fillStyle = '#fffdf4';
+      ctx.fillRect(0, 0, 128, 128);
+      ctx.strokeStyle = red;
+      ctx.fillStyle = red;
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(64, 64, 56, 0, 7);
+      ctx.stroke();
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(64, 64, 48, 0, 7);
+      ctx.stroke();
+      if (k === 0) {
+        rr(ctx, 38, 30, 52, 58, 12, red);
+        rr(ctx, 44, 38, 40, 22, 5, '#fffdf4');
+        ctx.fillStyle = '#fffdf4';
+        for (const x of [50, 78]) { ctx.beginPath(); ctx.arc(x, 74, 5, 0, 7); ctx.fill(); }
+        ctx.fillStyle = red;
+        ctx.fillRect(34, 94, 60, 5);
+        for (const x of [42, 60, 78]) ctx.fillRect(x, 88, 6, 14);
+      } else if (k === 1) {
+        rr(ctx, 26, 40, 76, 40, 9, red);
+        for (const x of [32, 50, 68]) rr(ctx, x, 46, 14, 14, 3, '#fffdf4');
+        rr(ctx, 86, 46, 11, 26, 3, '#fffdf4');
+        for (const x of [44, 84]) {
+          ctx.fillStyle = red;
+          ctx.beginPath();
+          ctx.arc(x, 82, 10, 0, 7);
+          ctx.fill();
+          ctx.fillStyle = '#fffdf4';
+          ctx.beginPath();
+          ctx.arc(x, 82, 4, 0, 7);
+          ctx.fill();
+        }
+      } else if (k === 2) {
+        cloud(ctx, 64, 62, 84, red);
+        ctx.fillStyle = '#fffdf4';
+        for (const x of [53, 75]) { ctx.beginPath(); ctx.arc(x, 62, 4, 0, 7); ctx.fill(); }
+        ctx.strokeStyle = '#fffdf4';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(64, 68, 8, 0.15 * Math.PI, 0.85 * Math.PI);
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        for (let i = 0; i < 10; i++) {
+          const a = -Math.PI / 2 + (i * Math.PI) / 5;
+          const r = i % 2 ? 17 : 40;
+          ctx.lineTo(64 + Math.cos(a) * r, 66 + Math.sin(a) * r);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#fffdf4';
+        for (const x of [56, 72]) { ctx.beginPath(); ctx.arc(x, 62, 3.5, 0, 7); ctx.fill(); }
+        ctx.strokeStyle = '#fffdf4';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(64, 66, 8, 0.15 * Math.PI, 0.85 * Math.PI);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  });
+  inkTex.repeat.x = 0.25;
+  const inkMat = new THREE.MeshBasicMaterial({ map: inkTex, toneMapped: false });
+  const ink = at(kit.plane(0.34, 0.34, inkMat), 0, 0, 0.004);
+  ink.visible = false;
+  desk.add(ink);
+  const stamper = new THREE.Group();
+  const red = kit.mat('#d6332a', { roughness: 0.5 });
+  for (const [r0, r1, hgt, z, m] of [[0.085, 0.085, 0.05, 0.025, red], [0.03, 0.04, 0.14, 0.12, wood]]) {
+    const c = new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, hgt, 18), m);
+    c.rotation.x = Math.PI / 2;
+    c.position.z = z;
+    stamper.add(c);
+  }
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.055, 14, 10), red);
+  knob.position.z = 0.2;
+  stamper.add(knob);
+  desk.add(stamper);
+  const card = kit.plane(0.46, 0.46, inkMat);
+  card.visible = false;
+  stampG.add(card);
   const stampSign = board(kit, 0.6, 0.36, 256, (ctx, w, h) => {
     ctx.fillStyle = '#fff6d6';
     ctx.fillRect(0, 0, w, h);
@@ -1964,7 +2448,8 @@ function concourse(kit, R, scene, f, anim) {
     cloud(ctx, 54, h / 2, 44, '#d6332a');
     txt(ctx, 'えきスタンプ', w / 2 + 44, h / 2 + 2, 28, '#d6332a', { maxW: w - 110 });
   });
-  g.add(at(stampSign, -HALF + 0.21, 1.4, 5.95, Math.PI / 2));
+  stampSign.scale.setScalar(0.75);
+  stampG.add(at(stampSign, 0, 0.42, 0.202));
 
   // コインロッカー（反対側の壁）
   const lockers = [];
@@ -2018,45 +2503,120 @@ function concourse(kit, R, scene, f, anim) {
   g.add(wallX(kit, 10.4, DEPTH + 2.5, -3, 0, 3.7, kit.mat('#e9efef'), 0, 0, -1));
   g.add(kit.boxBetween(0.1, 1.7, -3, 0.9, 10.4, DEPTH + 2.5, kit.mat('#f1f1ec')));
 
+  const kid = mokumo(kit, R);
+  kid.group.scale.setScalar(1.35);
+  kid.group.rotation.y = Math.PI;
+  g.add(kid.group);
+  // もくもくんの道すじ: 改札の向こう → タッチするところ → 改札のこちら。顔を見せたまま迎えに来る。
+  // 終わりの場所は、降りて立ち止まったときに足もとまで画面に入る遠さにしてある
+  const AISLE = (xs[WIDE] + xs[WIDE + 1]) / 2;
+  const WAY = [[AISLE, GATE_Z + 2.2], [AISLE + 0.12, GATE_Z + 1.1], [AISLE, GATE_Z - 0.8]];
+  // 区間ごとの [始まる秒, かかる秒, はねる回数]
+  const LEGS = [[0.45, 0.8, 2], [1.65, 1.25, 3]];
   let t = 0;
+  // 到着の出しものの進み（ms）。Infinity は出しものの後のふだんの姿
+  let seq = Infinity;
+  let fired = 0;
+  let inked = false;
+  let touched = false;
   anim.tick = (dt, s, visible) => {
     if (!visible) return;
     t += dt;
     stepTex.offset.y = (t / 1000) * 0.9;
     padMat.color.setHSL(0.57, 1, 0.55 + 0.12 * Math.sin(t / 420));
     dep.show('idle', true);
+
+    const here = s.floor === f.n;
+    if (here && s.phase === 'arriving') seq = Math.max(0, s.openMs);
+    else if (here && seq < 20000 && (s.phase === 'alighting' || s.phase === 'hall')) seq += dt;
+    else seq = Infinity;
+    if (seq < 200) {
+      fired = 0;
+      inkTex.offset.x = ((s.visit - 1) % 4) * 0.25;
+    }
+    const playing = seq < 20000;
+    const T = playing ? seq / 1000 : 20;
+    const once = (bit, when, fn) => {
+      if (!playing || T < when || fired & bit) return;
+      fired |= bit;
+      fn();
+    };
+
+    // もくもくん: はねて来て、1.4 秒でタッチ（ピッ）、板が開いて通り、こちら側で手を振る
+    let [kx, kz] = WAY[0];
+    let hop = 0;
+    LEGS.forEach(([from, len, hops], i) => {
+      const u = clamp01((T - from) / len);
+      kx += (WAY[i + 1][0] - WAY[i][0]) * u;
+      kz += (WAY[i + 1][1] - WAY[i][1]) * u;
+      hop += 0.13 * Math.abs(Math.sin(u * hops * Math.PI));
+    });
+    const greet = T < 0.45 || T > 2.9;
+    if (greet) hop = 0.04 * Math.abs(Math.sin(t / 260));
+    kid.group.position.set(kx, 0, kz);
+    // 乗りこんで扉が閉まるまでの間は、見送りに手を振る
+    const bye = here && (s.phase === 'boarding' || s.phase === 'riding');
+    kid.pose(hop, hop < 0.015 ? 0.07 : 0, greet && (T < 12 || bye) ? 1 : T > 1.25 && T < 1.65 ? 0.5 : 0, greet ? t : 0);
+    once(1, 1.4, () => s.sfx?.melody([2093], { dur: 0.16, peak: 0.04, type: 'triangle' }));
+    const lit = playing && T >= 1.4 && T < 3;
+    if (lit !== touched) touchMat.color.set(lit ? '#4dff8a' : '#39a8ff');
+    touched = lit;
+    const fl = clamp01((T - 1.4) / 0.7);
+    flash.material.opacity = playing && T >= 1.4 ? 0.9 * (1 - fl) : 0;
+    flash.visible = flash.material.opacity > 0;
+    flash.scale.setScalar(0.5 + 1.3 * fl);
+    const open = smooth((T - 1.46) / 0.26) - smooth((T - 3.4) / 0.5);
+    for (const h of flaps) h.rotation.y = h.userData.dir * (Math.PI / 2) * 0.94 * open;
+    once(2, 1.52, () => s.sfx?.step('rubber', 0.5, 0.2));
+
+    // えきスタンプ: 持ち上がって、ぽん。押した絵が台に残り、同じ絵の紙が浮かぶ
+    const up = T < 1.75 ? 0 : T < 2.03 ? smooth((T - 1.75) / 0.28) : T < 2.13 ? 1 - 2.9 * ((T - 2.03) / 0.1) : T < 2.3 ? -1.9 : -1.9 * (1 - smooth((T - 2.3) / 0.4));
+    stamper.position.z = 0.2 + 0.1 * up;
+    once(4, 2.13, () => {
+      inked = true;
+      s.sfx?.step('carpet', 1, -0.3);
+      s.sfx?.melody([1318.5, 1760], { gap: 0.09, dur: 0.3, peak: 0.025, delay: 0.12 });
+    });
+    const shown = playing ? T >= 2.13 : inked;
+    ink.visible = shown;
+    card.visible = shown;
+    if (shown) {
+      const k = clamp01((T - 2.25) / 0.6);
+      // 少し行きすぎてから戻る（ぽんと出た感じにする）
+      card.scale.setScalar(Math.max(0.01, smooth(k * 1.5) * (1 + 0.5 * Math.sin(Math.PI * k) * (1 - k))));
+      card.position.set(0, 0.95 + 0.52 * smooth(k) + 0.03 * Math.sin(t / 500), 0.08);
+      card.rotation.z = 0.07 * Math.sin(t / 700);
+    }
   };
   return g;
 }
 
 // ───── 1 地上出口 ─────
 
-function skyTexture(kit) {
-  const tex = kit.canvasTexture(1024, 512, (ctx, w, h) => {
-    const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, '#3f93e6');
-    g.addColorStop(0.55, '#8fc9f5');
-    g.addColorStop(0.86, '#dff1fb');
-    g.addColorStop(1, '#eef7fb');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
-    const rnd = kit.seededRandom(29);
-    for (let i = 0; i < 16; i++) {
-      const cx = rnd() * w;
-      const cy = h * (0.3 + rnd() * 0.42);
-      const s = 26 + rnd() * 40;
-      for (const ox of [-w, 0, w]) {
-        for (let k = 0; k < 7; k++) {
-          ctx.fillStyle = `rgba(255,255,255,${0.75 - (k % 3) * 0.12})`;
-          ctx.beginPath();
-          ctx.ellipse(cx + ox + (k - 3) * s * 0.5, cy + ((k * 7) % 5) * 2 - (k % 2) * s * 0.2, s * 0.62, s * 0.36, 0, 0, 7);
-          ctx.fill();
-        }
+const SKY_TOP = ['#3f93e6', '#6c9fe0'];
+
+function drawSky(kit, ctx, w, h, sunset) {
+  const g = ctx.createLinearGradient(0, 0, 0, h);
+  (sunset
+    ? [[0, SKY_TOP[1]], [0.5, '#c9c4e6'], [0.74, '#ffd2b0'], [0.9, '#ffb98a'], [1, '#ffd9a8']]
+    : [[0, SKY_TOP[0]], [0.55, '#8fc9f5'], [0.86, '#dff1fb'], [1, '#eef7fb']]
+  ).forEach(([p, c]) => g.addColorStop(p, c));
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+  const rnd = kit.seededRandom(29);
+  for (let i = 0; i < 16; i++) {
+    const cx = rnd() * w;
+    const cy = h * (0.3 + rnd() * 0.42);
+    const s = 26 + rnd() * 40;
+    for (const ox of [-w, 0, w]) {
+      for (let k = 0; k < 7; k++) {
+        ctx.fillStyle = `rgba(255,${sunset ? '226,214' : '255,255'},${0.75 - (k % 3) * 0.12})`;
+        ctx.beginPath();
+        ctx.ellipse(cx + ox + (k - 3) * s * 0.5, cy + ((k * 7) % 5) * 2 - (k % 2) * s * 0.2, s * 0.62, s * 0.36, 0, 0, 7);
+        ctx.fill();
       }
     }
-  });
-  tex.wrapT = kit.THREE.ClampToEdgeWrapping;
-  return tex;
+  }
 }
 
 function tree(kit, x, z, s = 1) {
@@ -2083,20 +2643,41 @@ function buildBus(kit, R) {
   const pillars = [];
   for (let x = -3.6; x <= 3.7; x += 1.2) pillars.push([0.09, 0.97, 2.36, x, 1.95, 0]);
   g.add(boxes(kit, kit.mat('#fffaf0'), pillars));
-  g.add(kit.box(0.9, 1.9, 0.04, kit.mat('#2e4250', { roughness: 0.2 }), 2.9, 1.25, -1.17));
-  g.add(kit.box(0.9, 1.9, 0.04, kit.mat('#2e4250', { roughness: 0.2 }), -1.0, 1.25, -1.17));
+  const doorMat = kit.mat('#2e4250', { roughness: 0.2 });
+  g.add(kit.box(0.9, 1.9, 0.04, doorMat, -1.0, 1.25, -1.17));
+  // 前の扉は2枚の折り戸。開くと明るい車内とステップが見える
+  g.add(at(kit.plane(0.88, 1.88, R.glow('#fff1c9')), 2.9, 1.25, -1.172, Math.PI));
+  g.add(kit.box(0.88, 0.32, 0.02, kit.mat('#f08a3c', { roughness: 0.5 }), 2.9, 0.47, -1.176));
+  const leaves = [-1, 1].map((sd) => {
+    const m = kit.box(0.45, 1.9, 0.03, doorMat, 2.9 + sd * 0.225, 1.25, -1.2);
+    g.add(m);
+    return m;
+  });
+  const setDoor = (v) => leaves.forEach((m, i) => {
+    m.scale.x = 1 - 0.8 * v;
+    m.position.x = 2.9 + (i ? 1 : -1) * (0.225 + 0.18 * v);
+  });
   for (const [x, z] of [[-2.7, -1], [-2.7, 1], [2.6, -1], [2.6, 1]]) {
     const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.3, 18), kit.mat('#22262a'));
     wheel.rotation.x = Math.PI / 2;
     wheel.position.set(x, 0.46, z);
     g.add(wheel);
   }
-  const led = board(kit, 1.7, 0.3, 384, (ctx, w, h) => {
+  // 行き先の幕。上下2段に描いておき、半分だけ見せて、巻き上げるように次の行き先へ替える
+  const ledTex = paint(kit, 384, 136, () => {});
+  ledTex.repeat.y = 0.5;
+  const setSign = (now, next) => {
+    const ctx = ledTex.image.getContext('2d');
     ctx.fillStyle = '#060708';
-    ctx.fillRect(0, 0, w, h);
-    txt(ctx, `${ST.name}えき`, w / 2, h / 2 + 2, 44, COL.led, { maxW: w - 20 });
-  }, { lit: true });
-  g.add(at(led, 0.6, 2.5, -1.175, Math.PI));
+    ctx.fillRect(0, 0, 384, 136);
+    txt(ctx, now, 192, 36, 44, COL.led, { maxW: 364 });
+    txt(ctx, next, 192, 104, 44, COL.ledGreen, { maxW: 364 });
+    ledTex.needsUpdate = true;
+  };
+  const roll = (v) => { ledTex.offset.y = 0.5 * (1 - v); };
+  setSign(`${ST.name}えき`, '');
+  roll(0);
+  g.add(at(kit.plane(1.7, 0.3, new THREE.MeshBasicMaterial({ map: ledTex, toneMapped: false })), 0.6, 2.5, -1.175, Math.PI));
   const logo = board(kit, 2.2, 0.36, 384, (ctx, w, h) => {
     ctx.clearRect(0, 0, w, h);
     cloud(ctx, 40, h / 2, 50, '#ffffff');
@@ -2104,7 +2685,40 @@ function buildBus(kit, R) {
   });
   logo.material.transparent = true;
   g.add(at(logo, -3.0, 0.73, -1.165, Math.PI));
-  return g;
+  return { group: g, setDoor, setSign, roll };
+}
+
+const BUS_DESTS = ['どうぶつえん', 'みはらし公園', 'にじいろ港', 'こもれびの森'];
+
+// 広場のはと。+x を向いた形で、頭を下げてついばみ、羽ばたいて飛ぶ
+function pigeons(kit, spots) {
+  const { THREE } = kit;
+  const ball = new THREE.SphereGeometry(1, 12, 9);
+  const wingGeo = new THREE.PlaneGeometry(0.16, 0.24);
+  wingGeo.rotateX(-Math.PI / 2);
+  wingGeo.translate(0, 0, 0.12);
+  const beakGeo = new THREE.ConeGeometry(0.018, 0.05, 6);
+  beakGeo.rotateZ(-Math.PI / 2);
+  const bodyMat = kit.mat('#9aa6ba', { roughness: 0.8 });
+  const headMat = kit.mat('#73819b', { roughness: 0.8 });
+  const wingMat = kit.mat('#dde3ec', { roughness: 0.8, side: THREE.DoubleSide });
+  const beakMat = kit.mat('#f0a53a');
+  return spots.map(([x, z, ry], i) => {
+    const g = new THREE.Group();
+    const put = (geo, m, px, py, pz, sx = 1, sy = sx, sz = sx) => {
+      const o = new THREE.Mesh(geo, m);
+      o.position.set(px, py, pz);
+      o.scale.set(sx, sy, sz);
+      g.add(o);
+      return o;
+    };
+    put(ball, bodyMat, 0, 0.13, 0, 0.15, 0.1, 0.095);
+    put(ball, headMat, 0.12, 0.23, 0, 0.058);
+    put(beakGeo, beakMat, 0.19, 0.22, 0);
+    const wings = [put(wingGeo, wingMat, -0.01, 0.17, 0.05), put(wingGeo, wingMat, -0.01, 0.17, -0.05, 1, 1, -1)];
+    g.scale.setScalar(1.4);
+    return { g, wings, x, z, ry, ph: i * 1.7 };
+  });
 }
 
 function exit(kit, R, scene, f, anim) {
@@ -2115,11 +2729,13 @@ function exit(kit, R, scene, f, anim) {
   const tx = dw / 2 + 0.44;
 
   // 空（雲がゆっくり流れる）と遠くの丘
-  const skyTex = skyTexture(kit);
+  const skyTex = kit.canvasTexture(1024, 512, (ctx, w, h) => drawSky(kit, ctx, w, h, false));
+  skyTex.wrapT = THREE.ClampToEdgeWrapping;
   const sky = new THREE.Mesh(new THREE.CylinderGeometry(90, 90, 70, 40, 1, true), new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, toneMapped: false }));
   sky.position.set(0, 30, 6);
   g.add(sky);
-  g.add(slab(kit, -90, 90, -84, 96, 64, new THREE.MeshBasicMaterial({ color: '#3f93e6', toneMapped: false }), 0, true));
+  const skyTop = new THREE.MeshBasicMaterial({ color: SKY_TOP[0], toneMapped: false });
+  g.add(slab(kit, -90, 90, -84, 96, 64, skyTop, 0, true));
   for (const [x, z, r, c] of [[-50, 60, 26, '#8ccf86'], [10, 78, 34, '#79c279'], [62, 50, 24, '#8ccf86'], [-70, -30, 28, '#79c279'], [50, -50, 30, '#8ccf86'], [-10, -70, 30, '#84c97f']]) {
     const hill = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ color: c }));
     hill.scale.y = 0.42;
@@ -2231,7 +2847,7 @@ function exit(kit, R, scene, f, anim) {
   }, { lit: true });
   round.material.transparent = true;
   pole.add(at(round, 0, 2.5, -0.05, Math.PI));
-  g.add(at(pole, 1.5, 0, 10.4));
+  g.add(at(pole, 2.3, 0, 10.4));
 
   // 向こう側のまち並み
   const shops = [['#ffd9c2', 7, 6.5], ['#cfe8ff', 6, 9], ['#fff2b8', 8, 5.6], ['#d8f0d2', 6.5, 7.6], ['#f3d6ee', 7, 6.2], ['#ffe2b8', 6, 8.4]];
@@ -2247,25 +2863,123 @@ function exit(kit, R, scene, f, anim) {
   });
   g.add(boxes(kit, kit.mat('#6f93ad', { roughness: 0.2, metalness: 0.3 }), wins));
 
+  // 虹。まちの上にかかる半円の帯で、端から少しずつ描いて見せる
+  const BOW_SEG = 48;
+  const bowGeo = new THREE.RingGeometry(7.3, 8.7, BOW_SEG, 1, 0, Math.PI);
+  {
+    const [p, uv] = [bowGeo.attributes.position, bowGeo.attributes.uv];
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.5, (Math.hypot(p.getX(i), p.getY(i)) - 7.3) / 1.4);
+  }
+  const bowTex = paint(kit, 4, 64, (ctx) => {
+    ['#b48cf0', '#6f8ff0', '#5cc8f0', '#7fdc8a', '#ffe66b', '#ffb25c', '#ff7b7b'].forEach((c, i) => {
+      ctx.fillStyle = c;
+      ctx.fillRect(0, 64 - (i + 1) * 9.2, 4, 9.4);
+    });
+  });
+  const bow = new THREE.Mesh(bowGeo, new THREE.MeshBasicMaterial({
+    map: bowTex, transparent: true, opacity: 0.82, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
+  }));
+  bow.position.set(0, -0.3, 22.3);
+  bow.visible = false;
+  g.add(bow);
+
+  const birds = pigeons(kit, [[-0.55, 4.5, 0.4], [0.3, 5.3, 2.6], [-1.2, 5.7, -1.2], [0.75, 6.4, 3.6], [-0.2, 6.9, 1.5]]);
+  for (const b of birds) g.add(b.g);
+
   const bus = buildBus(kit, R);
-  bus.position.z = 12.7;
-  bus.visible = false;
-  g.add(bus);
-  const sh = shuttle({ from: -46, arrMs: 6500, accel: 1.3, gone: 60, minDwell: 4500 });
-  const BUS_X = 2.6;
+  bus.group.position.z = 12.5;
+  bus.group.visible = false;
+  g.add(bus.group);
+  const sh = shuttle({ from: -46, arrMs: 5000, accel: 1.3, gone: 60, minDwell: 4500 });
+  // 前の扉と行き先の幕が、エレベーターの扉の幅の中に見える位置に止める
+  const BUS_X = -1.6;
+  const fy = floorY(scene, f.n);
+  const highest = f.n === scene.floors[scene.floors.length - 1].n;
+  const SUN = [new THREE.Color('#fff3dc'), new THREE.Color('#ffc79a')];
+  let t = 0;
+  let lastVisit = 0;
+  // 天気は来るたびに 晴れ → うすい夕やけ → 虹
+  let weather = 0;
+  // はとが飛び立ってからの ms。負は広場に居る
+  let flyT = -1;
+  let flutters = 0;
+  const setWeather = (k) => {
+    if (k === weather) return;
+    weather = k;
+    drawSky(kit, skyTex.image.getContext('2d'), skyTex.image.width, skyTex.image.height, k === 1);
+    skyTex.needsUpdate = true;
+    skyTop.color.set(SKY_TOP[k === 1 ? 1 : 0]);
+    bow.visible = k === 2;
+  };
   anim.tick = (dt, s, visible) => {
+    const sun = live?.sun;
     if (!visible) {
       sh.reset();
-      bus.visible = false;
+      bus.group.visible = false;
+      sun?.color.copy(SUN[0]);
       return;
     }
+    t += dt;
     skyTex.offset.x += dt * 0.0000035;
     const here = s.floor === f.n;
-    const opening = here && s.phase === 'arriving' && s.doorF > 0.02;
-    const idle = here && s.phase !== 'riding' && s.phase !== 'arriving' && sh.t > (sh.runs ? 16000 : 500);
-    sh.step(dt, opening || idle, true);
-    bus.visible = sh.mode !== 'away';
-    bus.position.x = BUS_X + sh.x;
+    if (here) lastVisit = s.visit;
+    const coming = here && s.phase === 'arriving';
+    // いちばん上の階へ上って来たら、ここに着くと決まっている。扉が開く前からバスを走らせ、天気も先に替えておく
+    const nearing = highest && !here && s.phase === 'riding' && s.inCar && s.up && s.height > fy - 4;
+    // 乗っている間の s.visit は出発した階の回数なので、この階のぶんは前に来たときの数から数える
+    const v = here ? s.visit : lastVisit + 1;
+    if (here || nearing) setWeather((v - 1) % 3);
+    sun?.color.copy(SUN[weather === 1 ? 1 : 0]);
+    if (weather === 2) {
+      const drawn = nearing ? 0 : coming ? smooth((s.openMs - 500) / 1900) : 1;
+      bowGeo.setDrawRange(0, Math.round(BOW_SEG * drawn) * 6);
+    }
+
+    // バス: 扉が開くころに止まり、前の扉が開いて、行き先の幕が次へ替わる
+    const idle = here && s.phase !== 'riding' && !coming && sh.t > (sh.runs ? 16000 : 500);
+    const was = sh.mode;
+    sh.step(dt, nearing || coming || idle, true, !(nearing || (coming && s.openMs < 200)));
+    if (was === 'away' && sh.mode === 'arriving') bus.setSign(`${ST.name}えき`, `${BUS_DESTS[(v + sh.runs) % BUS_DESTS.length]} ゆき`);
+    bus.group.visible = sh.mode !== 'away';
+    bus.group.position.x = BUS_X + sh.x;
+    bus.setDoor(sh.door);
+    bus.roll(sh.mode === 'arriving' ? 0 : sh.mode === 'opening' ? sh.door : 1);
+
+    // はと: 扉が開く間は正面でついばんでいて、降りて歩き出すと飛び立つ
+    if (here && s.phase === 'alighting' && flyT < 0) flyT = 0;
+    else if (flyT >= 0) flyT += dt;
+    // 降り終わって背を向けている間に戻っておく（次に乗りこんで振り向いたとき、また広場に居る）
+    if (!here || (flyT > 6000 && s.phase === 'hall')) flyT = -1;
+    if (flyT < 0) flutters = 0;
+    while (flyT >= 0 && flutters < 4 && flyT >= flutters * 110) {
+      s.sfx?.step('scuff', 0.4, flutters % 2 ? 0.3 : -0.3);
+      flutters++;
+    }
+    birds.forEach((b, i) => {
+      const ft = flyT < 0 ? 0 : (flyT - i * 110) / 1000;
+      if (ft <= 0) {
+        const peck = Math.sin(t / 700 + b.ph) > 0.1 ? Math.max(0, Math.sin(t / 110 + b.ph)) : 0;
+        b.g.visible = true;
+        b.g.position.set(b.x + 0.05 * Math.sin(t / 900 + b.ph), 0, b.z);
+        b.g.rotation.set(0, b.ry + 0.35 * Math.sin(t / 1500 + b.ph), -0.6 * peck);
+        // たたんだ羽は短くして背中に沿わせる
+        b.wings[0].rotation.x = 0.5;
+        b.wings[1].rotation.x = -0.5;
+        b.wings[0].scale.z = 0.4;
+        b.wings[1].scale.z = -0.4;
+        return;
+      }
+      const dir = b.x >= 0 ? 1 : -1;
+      const [vx, vz] = [dir * (0.7 + 1.6 * ft), 1.6 + 1.0 * ft];
+      b.g.visible = ft < 5;
+      b.g.position.set(b.x + dir * (0.7 * ft + 0.8 * ft * ft), 0.1 + 1.5 * ft + 0.9 * ft * ft, b.z + 1.6 * ft + 0.5 * ft * ft);
+      b.g.rotation.set(0, Math.atan2(-vz, vx), 0.45);
+      const flap = 0.15 + 0.95 * Math.sin(t / 38 + b.ph);
+      b.wings[0].rotation.x = -flap;
+      b.wings[1].rotation.x = flap;
+      b.wings[0].scale.z = 1;
+      b.wings[1].scale.z = -1;
+    });
     clock.update();
   };
   return g;
