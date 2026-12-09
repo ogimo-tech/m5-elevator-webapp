@@ -1,0 +1,8 @@
+{
+  "name": "elevator-webapp",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --import ./test/register-three.js --test"
+  }
+}

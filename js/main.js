@@ -1,0 +1,220 @@
+// 画面の配線: 開始画面 → 接続（実機 / パネルなし）→ 遊ぶ画面。切断と設定もここで扱う。
+// 確認用に ?view=hall|car&floor=<n>&pattern=<0-2> で場面を静止表示できる。
+import { View } from './world/view.js';
+import { Ambient } from './world/ambient.js';
+import { Director } from './director.js';
+import { checkStyleContract } from './world/contract.js';
+import { PanelLink, bleSupported } from './ble.js';
+import { FakePanel } from './fakePanel.js';
+import { handshake } from './linkSession.js';
+import { SCENES, sceneById } from '../scenes/index.js';
+import { MAKERS, makerFor } from '../makers/index.js';
+
+const SETTINGS_KEY = 'elevator.settings';
+const DEFAULT_SETTINGS = { volume: 0.6, shake: true, sceneId: 'mansion' };
+
+const $ = (id) => document.getElementById(id);
+const canvas = $('stage');
+
+function loadSettings() {
+  try {
+    return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') };
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
+const settings = loadSettings();
+const saveSettings = () => localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+
+let audioCtx = null;
+let ambient = null;
+let panel = null;
+let view = null;
+let director = null;
+let offDisconnect = null;
+
+function show(id, on) {
+  $(id).classList.toggle('hidden', !on);
+}
+
+function setNote(text) {
+  $('startNote').textContent = text;
+}
+
+function ensureAudio() {
+  // AudioContext はボタンを押した瞬間に作らないと音が出ない（ブラウザの決まり）
+  if (!audioCtx) {
+    audioCtx = new AudioContext();
+    ambient = new Ambient(audioCtx);
+    ambient.setVolume(settings.volume);
+  }
+  audioCtx.resume();
+}
+
+function teardown() {
+  director?.stop();
+  director = null;
+  view?.dispose();
+  view = null;
+  if (typeof offDisconnect === 'function') offDisconnect();
+  offDisconnect = null;
+}
+
+const LOST_TEXT = $('lost').querySelector('p').textContent;
+const setLostNote = (text) => {
+  $('lost').querySelector('p').textContent = text;
+};
+
+// note: 進み具合や失敗を出す場所（開始画面か、切断の画面か）
+async function begin(note) {
+  note('パネルとやりとりしています…');
+  let hello;
+  try {
+    hello = await handshake(panel, 3000, {
+      onBusy: () => note('パネルが動いています。止まるまで待っています…'),
+    });
+  } catch (err) {
+    // 古い切断の知らせで画面が切り替わらないよう、先に外す
+    if (typeof offDisconnect === 'function') offDisconnect();
+    offDisconnect = null;
+    panel.disconnect?.();
+    note(err.message);
+    return false;
+  }
+  const scene = sceneById(settings.sceneId);
+  const maker = makerFor(hello.pattern);
+  teardown();
+  view = new View(canvas, scene, maker, settings, ambient);
+  director = new Director({ panel, view, scene, maker, sleep: (ms) => new Promise((r) => setTimeout(r, ms)) });
+  director.start(hello);
+  offDisconnect = panel.onDisconnect(() => {
+    director?.stop();
+    show('lost', true);
+  });
+  $('status').textContent = `${panel.name}・${maker.name}`;
+  show('start', false);
+  show('lost', false);
+  show('hud', true);
+  setNote('');
+  setLostNote(LOST_TEXT);
+  return true;
+}
+
+function backToStart() {
+  teardown();
+  if (panel instanceof FakePanel) panel.dispose();
+  else panel?.disconnect();
+  panel = null;
+  show('hud', false);
+  show('settings', false);
+  show('lost', false);
+  show('start', true);
+}
+
+function setupStartScreen() {
+  for (const s of SCENES) $('scene').add(new Option(s.name, s.id, false, s.id === settings.sceneId));
+  for (const m of MAKERS) $('trialPattern').add(new Option(`パネルなしの柄: ${m.name}`, String(m.pattern)));
+  $('scene').addEventListener('change', (e) => {
+    settings.sceneId = e.target.value;
+    saveSettings();
+  });
+
+  if (!bleSupported()) {
+    $('connect').disabled = true;
+    setNote('パネルにつなぐには Chrome で開いてください（iPad は Bluefy）');
+  }
+
+  $('connect').addEventListener('click', () => whileBusy(['connect', 'trial'], async () => {
+    ensureAudio();
+    const link = new PanelLink();
+    try {
+      await link.connect();
+    } catch (err) {
+      setNote(err.name === 'NotFoundError' ? 'パネルが選ばれませんでした' : `つなげませんでした: ${err.message}`);
+      return;
+    }
+    panel = link;
+    await begin(setNote);
+  }));
+
+  $('trial').addEventListener('click', () => whileBusy(['connect', 'trial'], async () => {
+    ensureAudio();
+    panel = new FakePanel($('fakeRoot'), Number($('trialPattern').value));
+    if (!(await begin(setNote))) {
+      panel.dispose();
+      panel = null;
+    }
+  }));
+}
+
+// 二度押しで手順が2本走らないよう、終わるまでボタンを押せなくする
+async function whileBusy(ids, fn) {
+  const buttons = ids.map($);
+  if (buttons.some((b) => b.dataset.busy)) return;
+  const wasDisabled = buttons.map((b) => b.disabled);
+  buttons.forEach((b) => {
+    b.dataset.busy = '1';
+    b.disabled = true;
+  });
+  try {
+    await fn();
+  } finally {
+    buttons.forEach((b, i) => {
+      delete b.dataset.busy;
+      b.disabled = wasDisabled[i];
+    });
+  }
+}
+
+function setupSettings() {
+  $('volume').value = settings.volume;
+  $('shake').checked = settings.shake;
+  $('gear').addEventListener('click', () => show('settings', true));
+  $('closeSettings').addEventListener('click', () => show('settings', false));
+  $('backToStart').addEventListener('click', backToStart);
+  $('volume').addEventListener('input', (e) => {
+    settings.volume = Number(e.target.value);
+    ambient?.setVolume(settings.volume);
+    saveSettings();
+  });
+  $('shake').addEventListener('change', (e) => {
+    settings.shake = e.target.checked;
+    saveSettings();
+  });
+}
+
+function setupLost() {
+  $('reconnect').addEventListener('click', () => whileBusy(['reconnect', 'lostToStart'], async () => {
+    try {
+      await panel.reconnect();
+    } catch (err) {
+      setLostNote(`つなげませんでした: ${err.message}`);
+      return;
+    }
+    await begin(setLostNote);
+  }));
+  $('lostToStart').addEventListener('click', backToStart);
+}
+
+function startDebugView(params) {
+  show('start', false);
+  const scene = sceneById(params.get('scene') ?? settings.sceneId);
+  const maker = makerFor(Number(params.get('pattern') ?? 0));
+  const floor = Number(params.get('floor') ?? scene.baseFloor);
+  view = new View(canvas, scene, maker, settings, null);
+  view.setPlayerFloor(floor);
+  const label = scene.floors.find((f) => f.n === floor)?.label ?? '';
+  view.setIndicator({ label, dir: 'U', moving: false });
+  view.placeAt(params.get('view'), { height: params.has('height') ? Number(params.get('height')) : undefined });
+  for (const e of checkStyleContract(view.world, scene)) console.error(`スタイルの約束違反: ${e}`);
+}
+
+const params = new URLSearchParams(location.search);
+if (params.has('view')) {
+  startDebugView(params);
+} else {
+  setupStartScreen();
+  setupSettings();
+  setupLost();
+}
