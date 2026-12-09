@@ -67,6 +67,15 @@ export class View {
     this.height = heightOf(n, this.scene.floorHeight);
   }
 
+  // 画面左上の「いま いる階」
+  setHere(n) {
+    const el = document.getElementById('here');
+    const f = this.scene.floors.find((x) => x.n === n);
+    if (!el || !f) return;
+    el.querySelector('.label').textContent = f.label;
+    el.querySelector('.name').textContent = f.name;
+  }
+
   setPhase(phase) {
     this.phase = phase;
   }

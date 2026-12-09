@@ -19,21 +19,13 @@ const STYLE = `
 .fake-panel .snd { margin-top: 6px; font-size: 12px; color: #bbb; height: 16px; }
 `;
 
-const KEYS = { ArrowUp: 'UP', ArrowDown: 'DN', 1: 'A', 2: 'B', 3: 'C' };
-
+// キーボードは main.js がまとめて受け、このパネルの press() に渡す（パネルにつないだときもキーで遊べるように）
 export class FakePanel {
   constructor(rootEl, pattern = 0) {
     this.pattern = pattern;
     this.messageListeners = new Set();
     this.disconnectListeners = new Set();
     this.el = this.build(rootEl);
-    this.onKey = (e) => {
-      const btn = KEYS[e.key];
-      if (!btn) return;
-      e.preventDefault();
-      this.press(btn);
-    };
-    window.addEventListener('keydown', this.onKey);
   }
 
   get name() {
@@ -123,7 +115,6 @@ export class FakePanel {
   disconnect() {}
 
   dispose() {
-    window.removeEventListener('keydown', this.onKey);
     this.el.remove();
   }
 }

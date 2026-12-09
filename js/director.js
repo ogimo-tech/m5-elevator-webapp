@@ -6,6 +6,9 @@ const SELECT_TIMEOUT_MS = 5000;
 const STEP_DECIDE_MS = 2000;
 const GO_SOUND_RETRIGGER_MS = 14000;
 const DOORS_STAY_OPEN_MS = 4000;
+// 降りた後、ほかの人に呼ばれたようにかごが近くの階へ行くまでの間
+const DEPART_DELAY_MS = 3000;
+const NEAR_FLOORS = 4;
 const FLOOR_VOICES = new Set([1, 2, 3]);
 
 class Stopped extends Error {}
@@ -27,6 +30,9 @@ export class Director {
     this.candidates = ['', '', ''];
     this.stepTarget = null;
     this.stepSeq = 0;
+    this.nextDir = 'U';
+    this.queuedCall = null;
+    this.idleSeq = 0;
 
     this.offMessage = panel.onMessage((msg) => this.onPanelMessage(msg));
     view.onFloorPicked((n) => this.onFloorPicked(n));
@@ -34,11 +40,11 @@ export class Director {
 
   start(hello) {
     this.player = this.plan.has(hello.floor) ? hello.floor : this.scene.baseFloor;
-    const others = this.plan.floors.map((f) => f.n).filter((n) => n !== this.player);
-    this.car = others[Math.min(others.length - 1, Math.floor(this.rng() * others.length))];
+    this.car = this.pickNear(this.player);
     this.state = 'idle';
 
     this.view.setPlayerFloor(this.player);
+    this.view.setHere(this.player);
     this.view.setCarFloor(this.car);
     this.flr(this.car);
     this.send('POS', this.player);
@@ -60,8 +66,8 @@ export class Director {
 
   onPanelMessage(msg) {
     if (msg.type !== 'BTN' || this.state === 'stopped') return;
-    if (this.state === 'idle' && (msg.btn === 'UP' || msg.btn === 'DN')) {
-      this.run(() => this.ride(msg.btn === 'UP' ? 'U' : 'D'));
+    if ((this.state === 'idle' || this.state === 'departing') && (msg.btn === 'UP' || msg.btn === 'DN')) {
+      this.call(msg.btn === 'UP' ? 'U' : 'D');
     } else if (this.state === 'selecting' && this.pendingChoice) {
       if (msg.btn === 'UP' || msg.btn === 'DN') {
         this.stepChoice(msg.btn === 'UP' ? 'U' : 'D');
@@ -71,6 +77,41 @@ export class Director {
       if (slot === undefined || !this.candidates[slot]) return;
       this.choose(this.plan.floorOfLabel(this.candidates[slot]));
     }
+  }
+
+  // スペース・Enter（スイッチ1つでも遊べるように）: 乗り場では呼ぶ、かごの中では1階ずつ上を選び、端で折り返す
+  pressNext() {
+    if (this.state === 'stopped') return;
+    if (this.state === 'idle' || this.state === 'departing') {
+      this.call(this.plan.isTop(this.player) ? 'D' : 'U');
+    } else if (this.state === 'selecting' && this.pendingChoice) {
+      if (!this.canStep(this.nextDir)) this.nextDir = this.nextDir === 'U' ? 'D' : 'U';
+      this.stepChoice(this.nextDir);
+    }
+  }
+
+  canStep(dir) {
+    let n = this.plan.next(this.stepTarget ?? this.player, dir);
+    if (n === this.player) n = this.plan.next(n, dir);
+    return n !== null && n !== undefined;
+  }
+
+  // かごが近くの階へ離れていく間に呼ばれたら、ランプだけつけて、着いてから迎えに行く
+  call(dir) {
+    if (dir === 'U' && this.plan.isTop(this.player)) return;
+    if (dir === 'D' && this.plan.isBottom(this.player)) return;
+    if (this.state === 'departing') {
+      if (this.queuedCall) return;
+      this.queuedCall = dir;
+      this.lamp(dir, true);
+      return;
+    }
+    this.run(() => this.ride(dir));
+  }
+
+  pickNear(n) {
+    const near = this.plan.near(n, NEAR_FLOORS);
+    return near[Math.min(near.length - 1, Math.floor(this.rng() * near.length))];
   }
 
   onFloorPicked(n) {
@@ -119,6 +160,7 @@ export class Director {
     if (callDir === 'D' && this.plan.isBottom(this.player)) return;
 
     this.state = 'calling';
+    this.idleSeq++;
     this.lamp(callDir, true);
     if (this.car !== this.player) {
       await this.moveCar(this.player, false);
@@ -161,6 +203,27 @@ export class Director {
     this.send('SND', 'STOP');
     this.view.setPhase('hall');
     this.state = 'idle';
+    this.scheduleDeparture();
+  }
+
+  scheduleDeparture() {
+    const seq = ++this.idleSeq;
+    this.sleepFn(DEPART_DELAY_MS).then(
+      () => {
+        if (this.state === 'idle' && this.idleSeq === seq) this.run(() => this.depart());
+      },
+      () => {},
+    );
+  }
+
+  async depart() {
+    this.state = 'departing';
+    await this.moveCar(this.pickNear(this.player), false);
+    this.dir('N', false);
+    this.state = 'idle';
+    const queued = this.queuedCall;
+    this.queuedCall = null;
+    if (queued) this.run(() => this.ride(queued));
   }
 
   async selectDestination(callDir) {
@@ -169,6 +232,7 @@ export class Director {
     this.sel(this.candidates);
     this.view.showCandidates(this.candidates);
     this.stepTarget = null;
+    this.nextDir = 'U';
 
     const choice = await new Promise((resolve) => {
       this.pendingChoice = resolve;
@@ -214,6 +278,7 @@ export class Director {
       await this.guard(Promise.all([this.view.carStep(from, path[i], ms, riding, hint), this.sleepFn(ms)]));
       this.car = path[i];
       this.view.setCarFloor(this.car);
+      if (riding) this.view.setHere(this.car);
       this.flr(this.car);
       sinceGoSound += ms;
     }

@@ -38,6 +38,12 @@ export class FloorPlan {
   }
 
   // from を含まず to を含む、進む順の階
+  // 並び順で 1〜k 離れた階（番号の飛ぶ光景でも「近い」になるよう、番号でなく並び順で数える）
+  near(n, k) {
+    const i = this.order.indexOf(n);
+    return this.order.filter((_, j) => j !== i && Math.abs(j - i) <= k);
+  }
+
   between(from, to) {
     const i = this.order.indexOf(from);
     const j = this.order.indexOf(to);

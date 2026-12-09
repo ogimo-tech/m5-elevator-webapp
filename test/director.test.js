@@ -5,8 +5,8 @@ import mansion from '../scenes/mansion.js';
 import { makerFor } from '../makers/index.js';
 import { FakeClock, FakePanel, FakeView, fixedRng } from './helpers.js';
 
-// P=1 のとき、かごの候補は [B1,2,3,…,20] の20階。0.12 → 3番目 = 3階
-const CAR_AT_3 = 0.12;
+// P=1 のとき、かごの候補は並び順で1〜4階離れた [B1,2,3,4,5]。0.5 → 3番目 = 3階
+const CAR_AT_3 = 0.5;
 
 function setup({ pattern = 0, floor = 1, rng = fixedRng(CAR_AT_3) } = {}) {
   const clock = new FakeClock();
@@ -299,4 +299,81 @@ test('場面を順に知らせる', async () => {
   await rideUpWithA(env);
   assert.deepEqual(env.view.calls.filter((c) => c[0] === 'setPhase').map((c) => c[1]),
     ['hall', 'boarding', 'riding', 'arriving', 'alighting', 'hall']);
+});
+
+test('最初のかごは、自分の階から並び順で1〜4階離れた所にいる', () => {
+  assert.equal(setup({ floor: 10, rng: fixedRng(0) }).director.car, 6);
+  assert.equal(setup({ floor: 10, rng: fixedRng(0.999) }).director.car, 14);
+  assert.equal(setup({ floor: -1, rng: fixedRng(0.999) }).director.car, 4);
+});
+
+test('降りて扉が閉まってから3秒たつと、かごは近くの階へ行ってしまう', async () => {
+  const env = setup({ rng: fixedRng(CAR_AT_3, 0.999) });
+  await rideUpWithA(env);
+  assert.equal(env.director.car, 2);
+  await env.clock.advance(2900);
+  assert.equal(env.director.car, 2);
+  await env.clock.advanceUntil(() => env.director.state === 'departing');
+  await env.clock.advanceUntil(() => env.director.state === 'idle');
+  assert.equal(env.director.car, 6);
+  assert.equal(env.director.player, 2);
+  assert.ok(env.panel.sent.includes('#DIR,U,1!'));
+  assert.equal(env.panel.sent.at(-1), '#DIR,N,0!');
+});
+
+test('かごが離れていく途中で呼ぶと、ランプがつき、移動を終えてから迎えに来る', async () => {
+  const env = setup({ rng: fixedRng(CAR_AT_3, 0.999) });
+  await rideUpWithA(env);
+  await env.clock.advanceUntil(() => env.director.state === 'departing');
+  env.panel.sent.length = 0;
+  env.panel.press('UP');
+  assert.deepEqual(env.panel.sent, ['#LED,U,1!']);
+  await env.clock.advanceUntil(() => env.director.state === 'selecting');
+  assert.equal(env.director.car, 2);
+  assert.ok(env.panel.sent.includes('#FLR,6!'));
+});
+
+test('降りてすぐ呼べば、かごは行かずにその場で扉を開ける', async () => {
+  const env = setup();
+  await rideUpWithA(env);
+  env.panel.press('DN');
+  await env.clock.advanceUntil(() => env.director.state === 'selecting');
+  assert.equal(env.director.car, 2);
+  await env.clock.advance(10000);
+  assert.notEqual(env.director.state, 'departing');
+});
+
+test('NEXT（スペース・Enter）は乗り場では呼ぶ。最上階では下へ呼ぶ', async () => {
+  const env = setup();
+  env.director.pressNext();
+  assert.equal(env.director.state, 'calling');
+  assert.ok(env.panel.sent.includes('#LED,U,1!'));
+
+  const top = setup({ floor: 20 });
+  top.director.pressNext();
+  assert.ok(top.panel.sent.includes('#LED,D,1!'));
+});
+
+test('かご内の NEXT は1階ずつ上を選び、最上階で下へ折り返し、今いる階を飛ばす', async () => {
+  const { clock, panel, director } = setup({ floor: 18, rng: fixedRng(0.999) });
+  director.pressNext();
+  await clock.advanceUntil(() => director.state === 'selecting');
+  const picks = [];
+  for (let i = 0; i < 4; i++) {
+    director.pressNext();
+    picks.push(director.stepTarget);
+  }
+  assert.deepEqual(picks, [19, 20, 19, 17]);
+  await clock.advanceUntil(() => director.state === 'idle');
+  assert.equal(director.player, 17);
+  assert.ok(panel.sent.includes('#SND,DNV!'));
+});
+
+test('今いる階を View に伝える（乗っている間は通る階ごと）', async () => {
+  const env = setup();
+  env.panel.press('UP');
+  await env.clock.advanceUntil(() => env.director.state === 'selecting');
+  env.view.pick(4);
+  await env.clock.advanceUntil(() => env.director.state === 'idle');
+  assert.deepEqual(env.view.calls.filter((c) => c[0] === 'setHere').map((c) => c[1]), [1, 2, 3, 4]);
 });

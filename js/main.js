@@ -7,6 +7,7 @@ import { checkStyleContract } from './world/contract.js';
 import { PanelLink, bleSupported } from './ble.js';
 import { FakePanel } from './fakePanel.js';
 import { handshake } from './linkSession.js';
+import { actionForKey } from './keys.js';
 import { SCENES, sceneById } from '../scenes/index.js';
 import { MAKERS, makerFor } from '../makers/index.js';
 
@@ -96,6 +97,7 @@ async function begin(note) {
   show('start', false);
   show('lost', false);
   show('hud', true);
+  show('here', true);
   setNote('');
   setLostNote(LOST_TEXT);
   return true;
@@ -107,6 +109,7 @@ function backToStart() {
   else panel?.disconnect();
   panel = null;
   show('hud', false);
+  show('here', false);
   show('settings', false);
   show('lost', false);
   show('start', true);
@@ -167,6 +170,21 @@ async function whileBusy(ids, fn) {
   }
 }
 
+// パネルにつないでいてもいなくても、キー（M3キューブなど）で遊べるようにする
+function setupKeys() {
+  window.addEventListener('keydown', (e) => {
+    const action = actionForKey(e.key);
+    if (!action || !director || e.repeat) return;
+    if (!$('settings').classList.contains('hidden') || !$('lost').classList.contains('hidden')) return;
+    e.preventDefault();
+    // フォーカスの残ったボタン（歯車など）がスペース・Enter で押されないように
+    document.activeElement?.blur?.();
+    if (action === 'NEXT') director.pressNext();
+    else if (panel instanceof FakePanel) panel.press(action);
+    else director.onPanelMessage({ type: 'BTN', btn: action });
+  });
+}
+
 function setupSettings() {
   $('volume').value = settings.volume;
   $('shake').checked = settings.shake;
@@ -217,4 +235,5 @@ if (params.has('view')) {
   setupStartScreen();
   setupSettings();
   setupLost();
+  setupKeys();
 }
