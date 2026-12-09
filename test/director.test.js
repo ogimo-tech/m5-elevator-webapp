@@ -230,11 +230,11 @@ test('移動の最初と最後の階を View に伝える', async () => {
   const env = setup();
   await rideUpWithA(env);
   const steps = env.view.calls.filter((c) => c[0] === 'carStep');
-  // 呼び出し時 3→2→1（2階分）、乗って 1→2（1階分）
+  // 呼び出し時 3→2→1（2階分）、乗って 1→2（1階分）。totalMs はその移動全体の時間
   assert.deepEqual(steps.map((c) => c[5]), [
-    { first: true, last: false },
-    { first: false, last: true },
-    { first: true, last: true },
+    { first: true, last: false, totalMs: 5760 },
+    { first: false, last: true, totalMs: 5760 },
+    { first: true, last: true, totalMs: 2880 },
   ]);
   assert.deepEqual(steps.map((c) => c[4]), [false, false, true]);
 });
@@ -285,6 +285,27 @@ test('番号を飛ばした区間は番号の差で長く走り、上限で止�
   await clock.advanceUntil(() => director.state === 'idle');
   const ride = view.calls.filter((c) => c[0] === 'carStep').slice(2);
   assert.deepEqual(ride.map((c) => [c[1], c[2], c[3]]), [[3, 40, 12000]]);
+});
+
+test('carWaits の光景では、かごは最初から自分の階にいて、降りた後もよそへ行かない', async () => {
+  const clock = new FakeClock();
+  const panel = new FakePanel();
+  const view = new FakeView();
+  const scene = { ...expressScene(), carWaits: true };
+  const director = new Director({ panel, view, scene, maker: makerFor(0), sleep: clock.sleep, rng: fixedRng(0) });
+  director.start({ floor: 3 });
+  assert.equal(director.car, 3);
+  panel.press('UP');
+  await clock.advanceUntil(() => director.state === 'selecting');
+  assert.equal(view.count('carStep'), 0);
+  panel.press('A');
+  await clock.advanceUntil(() => director.state === 'idle');
+  assert.equal(director.car, 40);
+  const before = view.count('carStep');
+  await clock.advance(60000);
+  assert.equal(view.count('carStep'), before);
+  assert.equal(director.car, 40);
+  assert.equal(director.state, 'idle');
 });
 
 test('マンションの区間の時間は今と同じ', async () => {
@@ -389,4 +410,16 @@ test('パネルの音を鳴らすたびに onSound で知らせる（STOP は知
   await rideUpWithA({ clock, panel, director });
   assert.deepEqual(heard.slice(0, 2), [['UPCH', 2832], ['OPEN', 1492]]);
   assert.ok(!heard.some(([n]) => n === 'STOP'));
+});
+
+test('乗って着いたら、表示を着いた階に変えてから扉の方へ向き直るのを待ち、それからチャイム', async () => {
+  const env = setup();
+  await rideUpWithA(env);
+  const names = env.view.calls.map((c) => c[0]);
+  const face = names.indexOf('faceDoors');
+  assert.ok(face > 0, 'faceDoors が呼ばれていない');
+  assert.equal(names.lastIndexOf('faceDoors'), face, '乗っていない移動では呼ばない');
+  assert.ok(names.lastIndexOf('setCarFloor') < face);
+  assert.ok(names.lastIndexOf('setHere') < face);
+  assert.ok(face < names.lastIndexOf('openDoors'));
 });

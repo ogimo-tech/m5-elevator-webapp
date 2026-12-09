@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { speedAt, doorEase, travelProgress, heightOf, gazeYawAt } from '../js/world/motion.js';
+import { speedAt, doorEase, travelProgress, heightOf, gazeYawAt, shouldGaze, gazeReturnAt } from '../js/world/motion.js';
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} ≈ ${b}`);
 
@@ -54,4 +54,18 @@ test('gazeYawAt は最後の区間で扉向きに戻る', () => {
   assert.equal(gazeYawAt({ elapsedMs: 5000, turnMs, returning: true, returnElapsedMs: 1000 }, 0), Math.PI);
   const back = gazeYawAt({ elapsedMs: 5000, turnMs, returning: true, returnElapsedMs: 500 }, 0);
   assert.ok(back > 0 && back < Math.PI);
+});
+
+test('外を向くのは、向いて戻るのに十分長い移動のときだけ', () => {
+  const spec = { yaw: 0, turnMs: 2000, settleMs: 600 };
+  // 向く 2000 + 戻る 2000 + 外を眺める 2000 以上
+  assert.equal(shouldGaze(spec, 5999), false);
+  assert.equal(shouldGaze(spec, 6000), true);
+  assert.equal(shouldGaze({ ...spec, minRideMs: 9000 }, 8000), false);
+  assert.equal(shouldGaze(null, 60000), false);
+});
+
+test('扉の方へ戻り始めるのは、止まって少し待ってから', () => {
+  assert.equal(gazeReturnAt(10000, { turnMs: 2000, settleMs: 600 }), 10600);
+  assert.equal(gazeReturnAt(10000, { turnMs: 2000 }), 10500);
 });

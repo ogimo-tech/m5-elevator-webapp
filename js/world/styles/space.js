@@ -2141,5 +2141,5 @@ export default {
   buildOutside,
   tick,
   // 走り出したら奥のガラスの方（地球の側）を向く
-  rideGaze: { yaw: 0, turnMs: 1700 },
+  rideGaze: { yaw: 0, turnMs: 2400, settleMs: 600 },
 };

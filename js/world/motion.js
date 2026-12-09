@@ -39,6 +39,17 @@ export function heightOf(n, floorHeight) {
   return (n > 0 ? n - 1 : n) * floorHeight;
 }
 
+// 短い移動で向いてすぐ戻ると酔いやすいので、向いて戻って少し眺められる長さのときだけ外を向く
+export function shouldGaze(spec, totalMs) {
+  if (!spec) return false;
+  return totalMs >= (spec.minRideMs ?? 3 * spec.turnMs);
+}
+
+// 扉の方へ戻り始める時刻。止まってから settleMs 待つ（止まる前に振り向くと酔いやすい）
+export function gazeReturnAt(stopAtMs, spec) {
+  return stopAtMs + (spec.settleMs ?? 500);
+}
+
 // 移動中に外を向くときの向き。π（扉向き）から gazeYaw へ turnMs で回り、returning になったら π へ戻る。
 // fromYaw は戻り始めたときの向き（回り切る前に戻り始めた場合）。
 export function gazeYawAt({ elapsedMs, turnMs, returning, returnElapsedMs = 0, fromYaw }, gazeYaw) {

@@ -56,7 +56,7 @@ export class FakePanel {
 }
 
 const VIEW_METHODS = ['setPlayerFloor', 'setCarFloor', 'setIndicator', 'setHallLamp', 'showCandidates',
-  'carStep', 'openDoors', 'closeDoors', 'walkIn', 'walkOut', 'setPhase', 'setHere'];
+  'carStep', 'faceDoors', 'openDoors', 'closeDoors', 'walkIn', 'walkOut', 'setPhase', 'setHere'];
 
 // 呼ばれた順を記録し、動きの Promise はすぐ resolve する偽の View
 export class FakeView {

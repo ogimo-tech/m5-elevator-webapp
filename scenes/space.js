@@ -14,6 +14,8 @@ export default {
   msPerFloor: 1800,
   edgeFactor: 1.6,
   maxStepMs: 20000,
+  // 区間が長いので、かごはいつも自分のいる階で待つ（よその階から呼ぶと待ち時間が長い）
+  carWaits: true,
   doorType: 'center',
   doorOpenMs: 2000,
   doorCloseMs: 2200,

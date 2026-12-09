@@ -41,7 +41,7 @@ export class Director {
 
   start(hello) {
     this.player = this.plan.has(hello.floor) ? hello.floor : this.scene.baseFloor;
-    this.car = this.pickNear(this.player);
+    this.car = this.scene.carWaits ? this.player : this.pickNear(this.player);
     this.state = 'idle';
 
     this.view.setPlayerFloor(this.player);
@@ -209,6 +209,7 @@ export class Director {
 
   scheduleDeparture() {
     const seq = ++this.idleSeq;
+    if (this.scene.carWaits) return;
     this.sleepFn(DEPART_DELAY_MS).then(
       () => {
         if (this.state === 'idle' && this.idleSeq === seq) this.run(() => this.depart());
@@ -258,6 +259,15 @@ export class Director {
   // かごを to まで1階ずつ動かす。乗っているときは移動音を鳴らし、長い移動では出し直す。
   async moveCar(to, riding) {
     const path = this.plan.between(this.car, to);
+    const stepMs = path.map((n, i) => {
+      const edge = i === 0 || i === path.length - 1;
+      const from = i === 0 ? this.car : path[i - 1];
+      return Math.min(
+        this.scene.maxStepMs ?? Infinity,
+        Math.round(this.scene.msPerFloor * this.plan.gap(from, n) * (edge ? this.scene.edgeFactor : 1)),
+      );
+    });
+    const totalMs = stepMs.reduce((a, b) => a + b, 0);
     const moveDir = to > this.car ? 'U' : 'D';
     this.dir(moveDir, true);
     let sinceGoSound = 0;
@@ -269,13 +279,9 @@ export class Director {
         this.send('SND', goSound);
         sinceGoSound = 0;
       }
-      const edge = i === 0 || i === path.length - 1;
       const from = this.car;
-      const ms = Math.min(
-        this.scene.maxStepMs ?? Infinity,
-        Math.round(this.scene.msPerFloor * this.plan.gap(from, path[i]) * (edge ? this.scene.edgeFactor : 1)),
-      );
-      const hint = { first: i === 0, last: i === path.length - 1 };
+      const ms = stepMs[i];
+      const hint = { first: i === 0, last: i === path.length - 1, totalMs };
       await this.guard(Promise.all([this.view.carStep(from, path[i], ms, riding, hint), this.sleepFn(ms)]));
       this.car = path[i];
       this.view.setCarFloor(this.car);
@@ -283,6 +289,8 @@ export class Director {
       this.flr(this.car);
       sinceGoSound += ms;
     }
+    // 外を向いていたら、止まって表示が変わってから扉の方へ向き直る。向き終わってからチャイムと扉
+    if (riding) await this.guard(this.view.faceDoors());
   }
 
   async openDoors() {

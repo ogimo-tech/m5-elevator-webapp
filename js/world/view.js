@@ -1,7 +1,7 @@
 // View: Director が呼ぶ表示の約束を実装する（扉・かごの移動・乗り降りの動き・表示・ボタン）。
 import * as THREE from 'three';
 import { buildWorld, CAR_INNER_Z } from './building.js';
-import { speedAt, doorEase, smooth, travelProgress, heightOf, gazeYawAt } from './motion.js';
+import { speedAt, doorEase, smooth, travelProgress, heightOf, gazeYawAt, shouldGaze, gazeReturnAt } from './motion.js';
 
 const EYE_Y = 1.1;
 const HALL_Z = 3.0;
@@ -108,12 +108,13 @@ export class View {
     const h0 = heightOf(from, this.scene.floorHeight);
     const h1 = heightOf(to, this.scene.floorHeight);
     const gazeSpec = this.world.style.rideGaze;
-    if (riding && gazeSpec && hint.first) this.gaze = { start: this.time, returning: false, returnAt: Infinity, done: null };
-    let gazeDone = Promise.resolve();
+    if (riding && hint.first) {
+      this.gaze = shouldGaze(gazeSpec, hint.totalMs ?? ms) ? { start: this.time, returning: false, returnAt: Infinity, done: null } : null;
+    }
     if (this.gaze && hint.last) {
-      // 最後の区間の終わりまでに扉の方へ戻り終えるよう、戻り始める時刻を決める
-      this.gaze.returnAt = Math.max(this.time, this.time + ms - gazeSpec.turnMs);
-      gazeDone = new Promise((resolve) => { this.gaze.done = resolve; });
+      // 止まってから振り向き始める。向き終わりは faceDoors で待つ
+      this.gaze.returnAt = gazeReturnAt(this.time + ms, gazeSpec);
+      this.gazeDone = new Promise((resolve) => { this.gaze.done = resolve; });
     }
     const step = this.tween(ms, (f) => {
       this.speed = speedAt(f, hint);
@@ -126,7 +127,13 @@ export class View {
         this.ambient?.travel(false);
       }
     });
-    return Promise.all([step, gazeDone]);
+    return step;
+  }
+
+  faceDoors() {
+    const done = this.gazeDone ?? Promise.resolve();
+    this.gazeDone = null;
+    return done;
   }
 
   openDoors(ms) {

@@ -17,26 +17,6 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 const TAU = Math.PI * 2;
 
-// ───────── 高さの対応 ─────────
-
-// 急行の区間（3→40）は View の緩急のままだと3階で速さが急に跳ねる。
-// 高さの対応を2次でゆがめ、区間の入口の速さをその前の1階ぶんの速さにそろえる。
-function heightMapper(scene) {
-  const fl = scene.floors;
-  const top = fl[fl.length - 1];
-  const low = fl[fl.length - 2];
-  const hTop = heightOf(top.n, scene.floorHeight);
-  const hLow = heightOf(low.n, scene.floorHeight);
-  const stepMs = Math.min(scene.maxStepMs ?? Infinity, scene.msPerFloor * (top.n - low.n) * scene.edgeFactor);
-  const cruise = scene.floorHeight / scene.msPerFloor;
-  const entry = ((hTop - hLow) * Math.PI) / 2 / stepMs;
-  const k = clamp(cruise / entry, 0.05, 1);
-  return (m) => {
-    if (m <= hLow) return m;
-    const u = Math.min(1, (m - hLow) / (hTop - hLow));
-    return hLow + (hTop - hLow) * (k * u + (1 - k) * u * u);
-  };
-}
 
 // ───────── 外の景色の材質（自前のシェーダー） ─────────
 
@@ -1284,12 +1264,10 @@ function buildOutside(kit, scene) {
     return add(g.build(), plain);
   })();
 
-  const map = heightMapper(scene);
   const out = {
     group,
-    map,
     setHeight(m) {
-      group.position.y = -map(m);
+      group.position.y = -m;
     },
     animate(t) {
       shared.uTime.value = t;
@@ -1587,9 +1565,13 @@ function guideTexture(kit, scene) {
     ctx.fillRect(66, y, 62, 7);
   }
   const top = scene.floors[scene.floors.length - 1];
-  const rows = [...scene.floors].reverse();
+  const rest = [...scene.floors].reverse().slice(1);
+  // 一番上の階は塔のてっぺんの横、ほかは下の階ほど下に並べ、階が多ければ間を詰める
+  const step = Math.min(27, 340 / Math.max(1, rest.length - 1));
+  const rows = [top, ...rest];
+  const rowY = (f, i) => (f === top ? 152 : 572 - (rest.length - i) * step);
   rows.forEach((f, i) => {
-    const y = f === top ? 152 : 518 + (i - 1) * 27;
+    const y = rowY(f, i);
     ctx.fillStyle = f === top ? '#ff6f61' : ['#ffb347', '#58c98b', '#4aa3e8'][(i - 1) % 3];
     ctx.beginPath();
     ctx.roundRect(176, y - 20, 196, f === top ? 44 : 25, 8);
@@ -1678,7 +1660,7 @@ function buildCar(kit, scene, maker) {
   }
   for (const [x, z] of outline) put(group, kit.box(0.045, h, 0.045, trim), x * 0.995, h / 2, z === zf ? z - 0.02 : z);
 
-  // 奥の手すりの上の高度計（外を向いたときに画面の下に見える）
+  // 奥の手すりの右の隅の高度計（外を向いたときに画面の右下に見える）
   const alt = (() => {
     const canvas = document.createElement('canvas');
     canvas.width = 384;
@@ -1691,7 +1673,9 @@ function buildCar(kit, scene, maker) {
     face.position.z = 0.026;
     body.add(face);
     body.rotation.x = -0.22;
-    put(group, body, 0, 0.985, zb + 0.1);
+    // 真ん中に置くと景色のじゃまになるので、小さくして右の隅に寄せる
+    body.scale.setScalar(0.48);
+    put(group, body, bw - 0.25, 0.97, zb + 0.1);
     let shown = null;
     const draw = (m, dir) => {
       const key = `${m}${dir}`;
@@ -1738,14 +1722,14 @@ function buildCar(kit, scene, maker) {
   const { indicator, mesh: ind } = kit.indicatorBoard(maker, 0.26, 0.13);
   put(panel, ind, 0, 0.4, 0.003);
   put(panel, kit.plane(0.29, 0.16, steel), 0, 0.4, 0.002);
-  const usableH = Math.min(0.5, scene.floors.length * 0.09);
+  const usableH = Math.min(0.56, scene.floors.length * 0.09);
   const { group: buttonGroup, buttons, pitch } = kit.carButtons(scene.floors, { panelW, usableH, maxPitch: 0.09, columns: 1, bg: '#f4f4ef', fg: '#15202c', radiusRatio: 0.41 });
   buttonGroup.position.set(-panelW * 0.3, 0.03, 0);
   panel.add(buttonGroup);
   scene.floors.forEach((f, i) => {
     const y = 0.03 - usableH / 2 + pitch * (i + 0.5);
     const star = i === scene.floors.length - 1;
-    const label = kit.sign(f.name, { w: panelW * 0.52, h: 0.05, bg: '#11161c', fg: star ? '#ffd23f' : '#dfe8f0' });
+    const label = kit.sign(f.name, { w: panelW * 0.52, h: Math.min(0.05, pitch * 0.8), bg: '#11161c', fg: star ? '#ffd23f' : '#dfe8f0' });
     put(panel, label, panelW * 0.16, y, 0.003);
     const ring = new THREE.Mesh(new THREE.RingGeometry(pitch * 0.41, pitch * 0.47, 28), steel);
     put(panel, ring, -panelW * 0.3, y, 0.0025);
@@ -2264,7 +2248,70 @@ function deck(kit, floor) {
   return g;
 }
 
-const SCENERY = { lobby, shop, restaurant, deck };
+const OFFICE_ACCENTS = ['#2f8fdd', '#3fae6a', '#ff7f6a', '#8a6cd8', '#e09a2b'];
+
+function office(kit, floor) {
+  const { THREE, HALL_H, HALL_W } = kit;
+  const { std, glow, put, cyl } = tools(kit);
+  const g = new THREE.Group();
+  const glass = glassMaterial(THREE, live.shared.glassTex);
+  const accent = OFFICE_ACCENTS[Math.abs(floor.n) % OFFICE_ACCENTS.length];
+  const floorMat = std('#ffffff', { map: kit.stoneTexture({ base: '#6d7886', vein: '#626d7a', veins: 30, seed: floor.n, repeat: [4, 5] }), roughness: 0.95 });
+  const { frame, dark } = shell(kit, g, { floorMat, wall: '#f2f0eb', glassFar: true, glass });
+  g.userData.wallColor = '#e9e5dc';
+  floorPlaque(kit, g, floor, 'オフィスフロア', '#2d3a48');
+
+  put(g, kit.sign(`${floor.label}F オフィス`, { w: 1.9, h: 0.38, bg: accent, fg: '#ffffff' }), 0, 2.28, 3.0, Math.PI);
+
+  // 受付（左）
+  const white = std('#fbfaf6', { roughness: 0.3 });
+  put(g, kit.box(1.6, 1.0, 0.6, std('#e8e3da', { roughness: 0.5 })), -1.9, 0.5, 2.8);
+  put(g, kit.box(1.7, 0.05, 0.7, white), -1.9, 1.02, 2.8);
+  put(g, kit.box(1.6, 0.12, 0.02, std(accent)), -1.9, 0.82, 2.49);
+  put(g, kit.sign('うけつけ', { w: 0.7, h: 0.18, bg: '#ffffff', fg: '#2d3a48' }), -1.9, 0.6, 2.488, Math.PI);
+  const phone = put(g, kit.box(0.18, 0.06, 0.14, dark), -1.5, 1.08, 2.85);
+  phone.rotation.y = 0.3;
+
+  // ガラスの仕切り（真ん中があいている）と、その奥の執務室
+  for (const s of [-1, 1]) {
+    const len = HALL_W / 2 - 0.65;
+    const x = s * (0.65 + len / 2);
+    put(g, kit.plane(len, 2.3, glass), x, 1.29, 4.6, Math.PI);
+    put(g, kit.box(len, 0.06, 0.06, frame), x, 2.44, 4.6);
+    put(g, kit.box(len, 0.1, 0.06, dark), x, 0.05, 4.6);
+    put(g, kit.box(0.05, 2.4, 0.07, frame), s * 0.65, 1.2, 4.6);
+    // すりガラスの帯（ぶつからないための目印）
+    put(g, kit.plane(len, 0.08, std('#ffffff', { transparent: true, opacity: 0.6 })), x, 1.1, 4.59, Math.PI);
+  }
+  const deskTop = std('#f4efe6', { roughness: 0.4 });
+  const leg = std('#9aa3ad', { metalness: 0.5, roughness: 0.4 });
+  const screen = glow('#bfe3ff');
+  const chairMat = std('#33404e');
+  for (const x of [-2.1, -1.05, 1.05, 2.1]) {
+    for (const z of [5.6, 6.9]) {
+      put(g, kit.box(0.95, 0.04, 0.6, deskTop), x, 0.72, z);
+      for (const dx of [-0.42, 0.42]) put(g, kit.box(0.04, 0.7, 0.5, leg), x + dx, 0.35, z);
+      put(g, kit.box(0.5, 0.32, 0.03, dark), x, 0.98, z + 0.18);
+      put(g, kit.plane(0.46, 0.28, screen), x, 0.98, z + 0.163, Math.PI);
+      put(g, kit.box(0.06, 0.12, 0.06, dark), x, 0.8, z + 0.2);
+      put(g, cyl(0.2, 0.2, 0.07, chairMat, 16), x, 0.46, z - 0.42);
+      put(g, kit.box(0.38, 0.4, 0.06, chairMat), x, 0.72, z - 0.62);
+      put(g, cyl(0.03, 0.03, 0.4, leg, 8), x, 0.22, z - 0.42);
+    }
+  }
+  // 手前の待ち合いのソファと植木
+  const sofa = std('#4f6d8a', { roughness: 0.85 });
+  put(g, kit.box(0.6, 0.42, 1.6, sofa), 2.55, 0.21, 2.6);
+  put(g, kit.box(0.18, 0.45, 1.6, sofa), 2.82, 0.6, 2.6);
+  put(g, kit.box(0.5, 0.36, 0.5, white), 1.85, 0.18, 2.6);
+  g.add(plant(kit, 2.55, 1.0, 0.9), plant(kit, -2.55, 4.1, 0.8), plant(kit, 2.6, 7.5, 1.1));
+  downlights(kit, g, [[-1.5, 1.5], [1.5, 1.5], [-1.5, 3.4], [1.5, 3.4], [0, 2.4], [-1.6, 5.6], [1.6, 5.6], [-1.6, 6.9], [1.6, 6.9]]);
+  put(g, kit.plane(HALL_W - 0.4, 0.06, glow('#fff6dc')), 0, HALL_H - 0.006, 4.55);
+  g.children.at(-1).rotation.x = Math.PI / 2;
+  return g;
+}
+
+const SCENERY = { lobby, shop, restaurant, deck, office };
 
 function buildScenery(kit, floor, scene) {
   live.scene = scene ?? live.scene;
@@ -2284,7 +2331,7 @@ function tick(dtMs, state) {
   const t = live.t;
   // 乗り場にいる間は、ガラス壁の外をその階の高さに合わせる（かごが別の階にいても）
   const riding = state.inCar && state.phase !== 'hall';
-  const h = o.map(riding ? state.height : heightOf(state.floor, live.scene.floorHeight));
+  const h = riding ? state.height : heightOf(state.floor, live.scene.floorHeight);
   o.group.position.y = -h;
 
   if (state.phase !== live.phase) {
@@ -2307,5 +2354,5 @@ export default {
   buildScenery,
   buildOutside,
   tick,
-  rideGaze: { yaw: 0, turnMs: 1400 },
+  rideGaze: { yaw: 0, turnMs: 2200, settleMs: 600 },
 };
