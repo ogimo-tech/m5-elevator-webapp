@@ -2,6 +2,7 @@
 // 架空の路線「そらのぼり線」。外の景色は「本当に高い世界」を作り、遠くのものは頂点シェーダーで
 // 手前へ寄せて（farSquash）描く。向きは変えないので見え方は同じまま、カメラの奥行き 100 m に収まる。
 import { heightOf } from '../motion.js';
+import { altitudeMap } from '../altitude.js';
 
 const TAU = Math.PI * 2;
 const HALL_HT = 3.0;
@@ -9,11 +10,10 @@ const HALL_HALF = 3.2;
 const ROOM_DEPTH = 8;
 const R_EARTH = 6371; // km
 const CLOUD_KM = 4;
-// 各停車階の見た目の高度（m）。実際の移動量（数百 m）を非線形に引きのばす
-const PORT_ALT = [10, 12000, 4.7e6];
-const PORT_POW = [3, 4];
-// 停車階の近くでは「実際の移動 1 m = 見た目 3 m」。レールの流れる目印と建物の動きをそろえる
+// 地上・スカイポート・ステーションの近くでは「実際の移動 1 m = 見た目 3 m」。レールの流れる目印と建物の動きをそろえる
 const RAIL_K = 3;
+const JET_ALT = 9000;
+const SAT_ALT = 4e5;
 const TILT_MAX = (60 * Math.PI) / 180;
 const SUN_DIR = [-0.5, 0.42, -0.76];
 const MOON_DIR = [0.1, 0.13, 0.985];
@@ -28,20 +28,11 @@ let live = null;
 
 function newLive(scene) {
   const hs = scene.floors.map((f) => heightOf(f.n, scene.floorHeight));
-  const altOf = (h) => {
-    let i = 0;
-    while (i < hs.length - 2 && h >= hs[i + 1]) i++;
-    const a0 = PORT_ALT[Math.min(i, PORT_ALT.length - 1)];
-    const a1 = PORT_ALT[Math.min(i + 1, PORT_ALT.length - 1)];
-    const H = hs[i + 1] - hs[i];
-    const t = Math.min(1, Math.max(0, (h - hs[i]) / H));
-    const p = PORT_POW[Math.min(i, PORT_POW.length - 1)];
-    const a = t ** p;
-    const b = (1 - t) ** p;
-    const lin = Math.min(RAIL_K * H, a1 - a0);
-    return a0 + lin * t + (a1 - a0 - lin) * (a / (a + b));
-  };
-  return { scene, hs, altOf, t: 0, phase: null, phaseT: 0, launchT: 0, sceneClock: 0, rideFrom: 0, lastH: null, hud: null, hall: null, out: null, scenery: null };
+  // 見た目の高度は光景の定義（scenery.altM）から。途中駅（stop）は通過しても流れが変わらないようにつなぐ
+  const altOf = altitudeMap(scene.floors.map((f, i) => ({ h: hs[i], alt: f.scenery.altM, rail: f.scenery.type !== 'stop' })), RAIL_K);
+  const portAlt = (type) => scene.floors.find((f) => f.scenery.type === type)?.scenery.altM;
+  const port = { terminal: portAlt('terminal'), skyport: portAlt('skyport'), station: portAlt('station') };
+  return { scene, hs, altOf, port, t: 0, phase: null, phaseT: 0, launchT: 0, sceneClock: 0, rideFrom: 0, lastH: null, hud: null, hall: null, out: null, scenery: null };
 }
 
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
@@ -905,6 +896,50 @@ function satellite(T, solarMat) {
   return g;
 }
 
+// 遠くの山並み（前方の半円）。2,000 m あたりで頂が目の高さに来る
+function mountains(kit, T) {
+  const { THREE } = kit;
+  const g = new THREE.Group();
+  const rnd = kit.seededRandom(717);
+  const rock = new THREE.MeshStandardMaterial({ color: '#9fb6cc', emissive: '#5d7896', roughness: 1, flatShading: true });
+  const snow = new THREE.MeshStandardMaterial({ color: '#f2f6fb', emissive: '#9fb2c8', roughness: 0.9, flatShading: true });
+  for (let i = 0; i < 30; i++) {
+    const a = -Math.PI / 2 + (i / 29 - 0.5) * 2.6 + (rnd() - 0.5) * 0.06;
+    const d = 20000 + rnd() * 12000;
+    const h = 1800 + rnd() * 1800;
+    const r = h * (1.3 + rnd() * 0.6);
+    const x = Math.cos(a) * d;
+    const z = Math.sin(a) * d;
+    const body = T.mesh(new THREE.ConeGeometry(r, h, 7, 1), rock, x, h / 2, z);
+    const cap = T.mesh(new THREE.ConeGeometry(r * 0.28, h * 0.28, 7, 1), snow, x, h * 0.86, z);
+    body.rotation.y = cap.rotation.y = rnd() * TAU;
+    g.add(body, cap);
+  }
+  return g;
+}
+
+// 旅客機（+x へ飛ぶ向き）。ひこうき雲つき
+function jet(T, color) {
+  const { THREE } = T;
+  const g = new THREE.Group();
+  const white = T.std('#f4f6f9', 0.4, 0.1);
+  const body = T.cyl(1.9, 1.9, 30, white, 0, 0, 0, 14);
+  body.rotation.z = Math.PI / 2;
+  const nose = T.sph(1.9, white, 15, 0, 0, 14);
+  nose.scale.x = 2;
+  const tailCone = T.cyl(1.9, 0.45, 9, white, -19.5, 0.5, 0, 14);
+  tailCone.rotation.z = Math.PI / 2;
+  const line = T.box(30, 0.5, 3.86, T.std(color, 0.4), 0, 0.2, 0);
+  g.add(body, nose, tailCone, line);
+  g.add(T.box(8, 0.35, 36, white, 1, -0.9, 0), T.box(5.5, 7, 0.35, T.std(color, 0.4), -21, 4.2, 0), T.box(4, 0.3, 12, white, -22, 0.8, 0));
+  for (const s of [-1, 1]) {
+    const eng = T.cyl(1.1, 1.1, 4, T.std('#c9d2dd', 0.3, 0.5), 3, -2.2, s * 7, 12);
+    eng.rotation.z = Math.PI / 2;
+    g.add(eng, T.box(400, 1.6, 1.6, T.add('#ffffff', 0.45), -220, -2.2, s * 7));
+  }
+  return g;
+}
+
 // ふわふわの雲の粒（カメラの方を向く板を、ひとまとめに描く）
 function puffs(kit, list, color = '#ffffff') {
   const { THREE } = kit;
@@ -1355,11 +1390,32 @@ function buildOutside(kit, scene) {
   const world = new THREE.Group();
   const ground = buildGround(kit, T, tex);
   const terminal = portShell(T, hull('#f4f2ec'), { X: 13, y0: -8.7, y1: 7, depth: 14, name: '1  地上ターミナル', accent: C.orange });
-  terminal.position.y = PORT_ALT[0];
+  terminal.position.y = L.port.terminal;
   const skyport = buildSkyport(kit, T, tex, hull);
-  skyport.group.position.y = PORT_ALT[1];
+  skyport.group.position.y = L.port.skyport;
   const station = buildStation(kit, T, tex, hull);
-  station.group.position.y = PORT_ALT[2];
+  station.group.position.y = L.port.station;
+  // 途中の高さの見どころ: 飛行機の通り道と、人工衛星の通り道
+  const jets = new THREE.Group();
+  jets.position.y = JET_ALT;
+  const jetList = [[C.orange, -140, 50, 0.9, 0], ['#4aa8ff', -500, -200, 0.7, 700], [C.pink, -1000, 380, 1.1, 1500]].map(([c, z, y, v, x0]) => {
+    const j = jet(T, c);
+    j.position.set(0, y, z);
+    j.userData = { v, x0 };
+    jets.add(j);
+    return j;
+  });
+  const sats = new THREE.Group();
+  sats.position.y = SAT_ALT;
+  const satList = [[-28, 4, 1, 0], [-120, -20, 0.6, 150]].map(([z, y, v, x0]) => {
+    const s = satellite(T, T.glow('#2f5fa8'));
+    s.position.set(0, y, z);
+    s.scale.setScalar(1.6);
+    s.userData = { v, x0 };
+    sats.add(s);
+    return s;
+  });
+  world.add(jets, sats);
   const rnd = kit.seededRandom(909);
   const cloudList = [];
   for (let i = 0; i < 150; i++) {
@@ -1367,9 +1423,16 @@ function buildOutside(kit, scene) {
     const r = 90 + rnd() * 900;
     cloudList.push([Math.cos(a) * r, 3300 + rnd() * 1400, Math.sin(a) * r, 130 + rnd() * 260]);
   }
+  // 遠くまで広がる雲の層。上からは雲の海、下からは見上げる雲になる
+  for (let i = 0; i < 160; i++) {
+    const a = rnd() * TAU;
+    const r = 3500 + rnd() * 7000;
+    cloudList.push([Math.cos(a) * r, 3700 + rnd() * 700, Math.sin(a) * r, 700 + rnd() * 900]);
+  }
   const cloud = puffs(kit, cloudList);
   cloud.renderOrder = -150;
-  world.add(ground.group, terminal, skyport.group, station.group, cloud);
+  const peaks = mountains(kit, T);
+  world.add(ground.group, terminal, skyport.group, station.group, cloud, peaks);
   group.add(world);
 
   // かごのそばのレール（どの高さにもある）。目印が流れて速さを伝える
@@ -1430,16 +1493,19 @@ function buildOutside(kit, scene) {
   group.add(near);
   farTree(group);
 
-  const top = PORT_ALT[PORT_ALT.length - 1];
+  const top = L.port.station;
   const apply = (h) => {
     const A = L.altOf(h);
     world.position.y = -A;
     sky.set(A, L.t);
     ground.group.visible = A < 9000;
     terminal.visible = A < 700;
-    skyport.group.visible = Math.abs(A - PORT_ALT[1]) < 2600;
+    skyport.group.visible = Math.abs(A - L.port.skyport) < 2600;
+    jets.visible = Math.abs(A - JET_ALT) < 3000;
+    sats.visible = Math.abs(A - SAT_ALT) < 20000;
     station.group.visible = top - A < 3000;
     cloud.visible = A > 1200 && A < 7000;
+    peaks.visible = A < 12000;
     const f = smooth(3250, 3700, A) * (1 - smooth(4300, 4750, A));
     fog.visible = f > 0.01;
     fog.material.opacity = f * 0.94;
@@ -1459,6 +1525,9 @@ function buildOutside(kit, scene) {
       if (ground.group.visible) ground.update(L.t, L);
       if (skyport.group.visible) skyport.update(L.t);
       if (station.group.visible) station.update(L.t, L, dt, state, top - A < 300);
+      // 飛行機と衛星は左右へ行き来する（どの時刻に来ても1つは近くに見える）
+      if (jets.visible) jetList.forEach((j) => { j.position.x = ((j.userData.x0 + L.t * 60 * j.userData.v + 1200) % 2400) - 1200; });
+      if (sats.visible) satList.forEach((s) => { s.position.x = ((s.userData.x0 + L.t * 6 * s.userData.v + 180) % 360) - 180; s.rotation.y = L.t * 0.1; });
       return A;
     },
   };
@@ -1630,12 +1699,15 @@ function makeHud(kit, scene) {
     ctx.lineWidth = 8;
     ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(360, y0); ctx.lineTo(360, y1); ctx.stroke();
+    // 番号は大きな駅だけ。途中駅は小さな点（間が狭くて番号が重なるため）
     scene.floors.forEach((f, i) => {
       const y = y0 + ((hs[i] - hs[0]) / span) * (y1 - y0);
+      const big = f.scenery?.type !== 'stop';
       ctx.fillStyle = '#071428';
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 4;
-      ctx.beginPath(); ctx.arc(360, y, 11, 0, TAU); ctx.fill(); ctx.stroke();
+      ctx.lineWidth = big ? 4 : 3;
+      ctx.beginPath(); ctx.arc(360, y, big ? 11 : 5, 0, TAU); ctx.fill(); ctx.stroke();
+      if (!big) return;
       ctx.fillStyle = '#ffffff';
       ctx.font = font(34);
       ctx.textAlign = 'right';
@@ -1669,12 +1741,70 @@ function makeHud(kit, scene) {
   return { tex, draw, hs: scene.floors.map((f) => heightOf(f.n, scene.floorHeight)) };
 }
 
+const SHORT_NAMES = { terminal: 'ちじょう', skyport: 'くものうえ', station: 'うちゅう' };
+
+// 行き先の小さな絵（操作盤と途中駅の看板で使う）。s は大きさの倍率（1 で半径 20 ほど）
+function drawIcon(ctx, icon, x, y, s = 1) {
+  const circle = (cx, cy, rr, color) => { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x + cx * s, y + cy * s, rr * s, 0, TAU); ctx.fill(); };
+  const oval = (cx, cy, rx, ry, rot, color) => { ctx.fillStyle = color; ctx.beginPath(); ctx.ellipse(x + cx * s, y + cy * s, rx * s, ry * s, rot, 0, TAU); ctx.fill(); };
+  const poly = (pts, color) => { ctx.fillStyle = color; ctx.beginPath(); pts.forEach(([px, py], i) => (i ? ctx.lineTo : ctx.moveTo).call(ctx, x + px * s, y + py * s)); ctx.closePath(); ctx.fill(); };
+  const cloud = (cx, cy, k) => { oval(cx, cy + 5 * k, 24 * k, 10 * k, 0, '#ffffff'); circle(cx - 9 * k, cy - 2 * k, 10 * k, '#ffffff'); circle(cx + 7 * k, cy - 5 * k, 13 * k, '#ffffff'); };
+  switch (icon) {
+    case 'station':
+      circle(0, 0, 13, '#ffd84d');
+      ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 3 * s;
+      ctx.beginPath(); ctx.ellipse(x, y, 24 * s, 7 * s, -0.35, 0, TAU); ctx.stroke();
+      break;
+    case 'skyport':
+    case 'cloud':
+      cloud(0, 0, 1);
+      if (icon === 'cloud') oval(0, 14, 26, 5, 0, '#8fd0ff');
+      break;
+    case 'balloon':
+      circle(0, -5, 14, '#ff5d5d');
+      poly([[-12, 2], [12, 2], [4, 13], [-4, 13]], '#ff5d5d');
+      oval(0, -5, 5, 14, 0, '#ffd84d');
+      ctx.fillStyle = '#b17a45'; ctx.fillRect(x - 4 * s, y + 15 * s, 8 * s, 6 * s);
+      break;
+    case 'mountain':
+      poly([[-24, 16], [-6, -14], [12, 16]], '#6f8fb3');
+      poly([[-2, 16], [12, -6], [26, 16]], '#88a6c6');
+      poly([[-6, -14], [-11, -6], [-1, -6]], '#ffffff');
+      break;
+    case 'plane':
+      poly([[-22, 2], [16, -2], [24, 1], [16, 4], [-22, 5]], '#ffffff');
+      poly([[-2, 2], [6, 2], [-6, 18], [-12, 18]], '#d9e6f2');
+      poly([[-2, 1], [6, 1], [-6, -14], [-12, -14]], '#d9e6f2');
+      poly([[-22, 2], [-16, 2], [-20, -10], [-24, -10]], '#ff9d3c');
+      break;
+    case 'sky':
+      circle(0, 0, 20, '#1c4fa0');
+      oval(0, 22, 30, 14, 0, '#4fa8ff');
+      break;
+    case 'stars':
+      circle(0, 0, 20, '#0b1630');
+      for (const [sx, sy, rr] of [[-8, -8, 3], [7, -3, 2], [2, 9, 2.5], [-10, 7, 1.5], [11, 8, 1.5]]) circle(sx, sy, rr, '#ffffff');
+      break;
+    case 'satellite':
+      ctx.fillStyle = '#2f5fa8';
+      ctx.fillRect(x - 24 * s, y - 5 * s, 15 * s, 10 * s);
+      ctx.fillRect(x + 9 * s, y - 5 * s, 15 * s, 10 * s);
+      ctx.fillStyle = '#e3b23c';
+      ctx.fillRect(x - 7 * s, y - 8 * s, 14 * s, 16 * s);
+      break;
+    default:
+      // terminal と earth は地球の絵
+      circle(0, 0, 17, '#4fa8ff');
+      oval(-4, -3, 9, 6, 0.5, '#7fe0a0');
+      oval(7, 7, 5, 4, 0, '#7fe0a0');
+  }
+}
+
 // 操作盤の盤面（階のボタンのまわりの輪と、行き先の絵と名前）
 function panelBackdrop(kit, scene, { panelW, panelH, buttonX, ys, radius }) {
   const W = 256;
   const H = Math.round((W * panelH) / panelW);
   const px = (m) => (m / panelW) * W;
-  const names = { terminal: 'ちじょう', skyport: 'くものうえ', station: 'うちゅう' };
   return kit.canvasTexture(W, H, (ctx) => {
     const g = ctx.createLinearGradient(0, 0, 0, H);
     g.addColorStop(0, '#0a1a33');
@@ -1693,40 +1823,41 @@ function panelBackdrop(kit, scene, { panelW, panelH, buttonX, ys, radius }) {
     ctx.font = 'bold 30px "Yu Gothic UI", "Meiryo", sans-serif';
     ctx.fillText('★ ゆきさき', W / 2, 38);
     const bx = W / 2 + px(buttonX);
+    // 階が多いと1行が低くなるので、絵を小さくして名前を横に並べる
+    const rowPx = ys.length > 1 ? px(Math.abs(ys[1] - ys[0])) : 140;
+    const compact = rowPx < 80;
+    const s = Math.min(1, rowPx / 100);
+    const r = px(radius);
     scene.floors.forEach((f, i) => {
       const y = H / 2 - px(ys[i]);
       ctx.fillStyle = '#0a1a33';
-      ctx.beginPath(); ctx.roundRect(12, y - px(radius) - 12, W - 24, px(radius) * 2 + 24, 18); ctx.fill();
+      ctx.beginPath();
+      if (compact) ctx.roundRect(12, y - rowPx / 2 + 2, W - 24, rowPx - 4, 10);
+      else ctx.roundRect(12, y - r - 12, W - 24, r * 2 + 24, 18);
+      ctx.fill();
       ctx.strokeStyle = '#63e6ff';
-      ctx.lineWidth = 4;
-      ctx.beginPath(); ctx.arc(bx, y, px(radius) + 7, 0, TAU); ctx.stroke();
-      ctx.strokeStyle = '#ff9d3c';
-      ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(bx, y, px(radius) + 13, -0.9, 0.9); ctx.stroke();
-      ctx.beginPath(); ctx.arc(bx, y, px(radius) + 13, Math.PI - 0.9, Math.PI + 0.9); ctx.stroke();
-      const ix = bx + px(radius) + 62;
-      const iy = y - 14;
-      const type = f.scenery?.type;
-      if (type === 'station') {
-        ctx.fillStyle = '#ffd84d';
-        ctx.beginPath(); ctx.arc(ix, iy, 13, 0, TAU); ctx.fill();
-        ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.ellipse(ix, iy, 24, 7, -0.35, 0, TAU); ctx.stroke();
-      } else if (type === 'skyport') {
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath(); ctx.ellipse(ix, iy + 5, 24, 10, 0, 0, TAU); ctx.fill();
-        ctx.beginPath(); ctx.arc(ix - 9, iy - 2, 10, 0, TAU); ctx.fill();
-        ctx.beginPath(); ctx.arc(ix + 7, iy - 5, 13, 0, TAU); ctx.fill();
-      } else {
-        ctx.fillStyle = '#4fa8ff';
-        ctx.beginPath(); ctx.arc(ix, iy, 17, 0, TAU); ctx.fill();
-        ctx.fillStyle = '#7fe0a0';
-        ctx.beginPath(); ctx.ellipse(ix - 4, iy - 3, 9, 6, 0.5, 0, TAU); ctx.fill();
-        ctx.beginPath(); ctx.ellipse(ix + 7, iy + 7, 5, 4, 0, 0, TAU); ctx.fill();
+      ctx.lineWidth = compact ? 3 : 4;
+      ctx.beginPath(); ctx.arc(bx, y, r + (compact ? 4 : 7), 0, TAU); ctx.stroke();
+      if (!compact) {
+        ctx.strokeStyle = '#ff9d3c';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(bx, y, r + 13, -0.9, 0.9); ctx.stroke();
+        ctx.beginPath(); ctx.arc(bx, y, r + 13, Math.PI - 0.9, Math.PI + 0.9); ctx.stroke();
       }
+      const type = f.scenery?.type;
+      const ix = compact ? bx + r + 10 + 22 * s : bx + r + 62;
+      drawIcon(ctx, type === 'stop' ? f.scenery.icon : type, ix, compact ? y : y - 14, s);
       ctx.fillStyle = '#bff8ff';
-      ctx.font = 'bold 21px "Yu Gothic UI", "Meiryo", sans-serif';
-      ctx.fillText(names[type] ?? f.name.slice(0, 5), ix, y + 22);
+      if (compact) {
+        const tx = ix + 26 * s + 4;
+        ctx.textAlign = 'left';
+        ctx.font = `bold ${Math.max(12, Math.round(rowPx * 0.4))}px "Yu Gothic UI", "Meiryo", sans-serif`;
+        ctx.fillText(f.name, tx, y + 1, W - 18 - tx);
+        ctx.textAlign = 'center';
+      } else {
+        ctx.font = 'bold 21px "Yu Gothic UI", "Meiryo", sans-serif';
+        ctx.fillText(SHORT_NAMES[type] ?? f.name.slice(0, 5), ix, y + 22);
+      }
     });
     for (let i = 0; i < 5; i++) {
       ctx.fillStyle = ['#63e6ff', '#ffd84d', '#ff7eb6', '#9be56a', '#ff9d3c'][i];
@@ -1863,7 +1994,8 @@ function buildCar(kit, scene, maker) {
 // ───── 乗り場の景色（扉の外 = z > 0 の部屋。奥の壁は大きな窓で、外の世界がそのまま見える） ─────
 
 const LOOKS = {
-  terminal: { wall: '#f3f0e8', floor: '#e2e6ea', accent: C.orange, board: ['▲ そらのぼり線 のりば', '50 雲の上 ・ 100 宇宙ステーション'] },
+  terminal: { wall: '#f3f0e8', floor: '#e2e6ea', accent: C.orange, board: ['▲ そらのぼり線 のりば', '10階ごとに停車 ・ 100 宇宙ステーション'] },
+  stop: { wall: '#eef3f8', floor: '#e1e8f0', accent: '#4fc3ff' },
   skyport: { wall: '#e8f3fc', floor: '#e4eef8', accent: C.pink, board: ['ここは 雲の上スカイポート', '高さ 12,000 m ・ そらのぼり線'] },
   station: { wall: '#e9eaf7', floor: '#dcdfee', accent: C.cyan, board: ['宇宙ステーション ほしのわ', '高さ 4,700 km ・ そらのぼり線'] },
 };
@@ -2088,16 +2220,59 @@ function stationProps(kit, T, g) {
   };
 }
 
-const PROPS = { terminal: terminalProps, skyport: skyportProps, station: stationProps };
+const altText = (m) => (m < 20000 ? `${m.toLocaleString('en-US')} m` : `${(m / 1000).toLocaleString('en-US')} km`);
+
+// 途中駅: 「ここから みえるもの」の看板と、窓の前のベンチ
+function stopProps(kit, T, g, floor) {
+  const { THREE } = kit;
+  const { icon, sees, altM } = floor.scenery;
+  const tex = kit.canvasTexture(512, 420, (ctx) => {
+    ctx.fillStyle = '#0a1a33';
+    ctx.fillRect(0, 0, 512, 420);
+    ctx.strokeStyle = '#63e6ff';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(10, 10, 492, 400);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffd84d';
+    ctx.font = 'bold 44px "Yu Gothic UI", "Meiryo", sans-serif';
+    ctx.fillText('ここから みえるもの', 256, 62);
+    ctx.fillStyle = '#16335c';
+    ctx.beginPath(); ctx.arc(256, 196, 92, 0, TAU); ctx.fill();
+    drawIcon(ctx, icon, 256, 196, 3.6);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 42px "Yu Gothic UI", "Meiryo", sans-serif';
+    ctx.fillText(sees, 256, 330, 470);
+    ctx.fillStyle = '#bff8ff';
+    ctx.font = 'bold 30px "Yu Gothic UI", "Meiryo", sans-serif';
+    ctx.fillText(`高さ ${altText(altM)}`, 256, 380);
+  });
+  const sign = new THREE.Group();
+  sign.add(T.mesh(new THREE.PlaneGeometry(1.1, 0.9), new THREE.MeshBasicMaterial({ map: tex }), 0, 1.45, -0.031));
+  sign.children[0].rotation.y = Math.PI;
+  sign.add(T.box(1.18, 0.98, 0.05, T.std(C.trim, 0.3, 0.55), 0, 1.45, 0), T.cyl(0.04, 0.04, 1.0, T.std(C.trim, 0.3, 0.55), 0, 0.5, 0, 8), T.cyl(0.3, 0.3, 0.04, T.std(C.trim, 0.3, 0.55), 0, 0.02, 0, 20));
+  sign.position.set(1.9, 0, 3.2);
+  g.add(sign);
+  for (const x of [-1.2, 1.2]) {
+    const seat = T.mesh(new THREE.CapsuleGeometry(0.22, 1.0, 6, 14), T.std(x < 0 ? C.orange : '#35b7c9', 0.5), x, 0.42, 7.1);
+    seat.rotation.z = Math.PI / 2;
+    g.add(seat, T.box(1.0, 0.3, 0.08, T.std(C.trim, 0.3, 0.5), x, 0.15, 7.1));
+  }
+  return () => {};
+}
+
+const PROPS = { terminal: terminalProps, skyport: skyportProps, station: stationProps, stop: stopProps };
 
 function buildScenery(kit, floor) {
   const T = toolbox(kit);
   const g = new kit.THREE.Group();
   const type = PROPS[floor.scenery?.type] ? floor.scenery.type : 'terminal';
-  const look = LOOKS[type];
+  const look = type === 'stop'
+    ? { ...LOOKS.stop, board: [`そらのぼり線 ${floor.label}  ${floor.name}`, `高さ ${altText(floor.scenery.altM)} ・ ${floor.scenery.sees}`] }
+    : LOOKS[type];
   g.userData.wallColor = look.wall;
   sceneryRoom(kit, T, g, floor, look);
-  const update = PROPS[type](kit, T, g);
+  const update = PROPS[type](kit, T, g, floor);
   if (live) live.scenery = update;
   return g;
 }
