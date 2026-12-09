@@ -12,7 +12,7 @@ import { SCENES, sceneById } from '../scenes/index.js';
 import { MAKERS, makerFor } from '../makers/index.js';
 
 const SETTINGS_KEY = 'elevator.settings';
-const DEFAULT_SETTINGS = { volume: 0.6, shake: true, sceneId: 'mansion' };
+const DEFAULT_SETTINGS = { volume: 0.6, shake: true, sceneId: 'mansion', oneTouch: true };
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('stage');
@@ -98,6 +98,7 @@ async function begin(note) {
   show('lost', false);
   show('hud', true);
   show('here', true);
+  show('oneTouch', settings.oneTouch);
   setNote('');
   setLostNote(LOST_TEXT);
   return true;
@@ -110,6 +111,7 @@ function backToStart() {
   panel = null;
   show('hud', false);
   show('here', false);
+  show('oneTouch', false);
   show('settings', false);
   show('lost', false);
   show('start', true);
@@ -183,11 +185,22 @@ function setupKeys() {
     else if (panel instanceof FakePanel) panel.press(action);
     else director.onPanelMessage({ type: 'BTN', btn: action });
   });
+  // マウスやタッチで1か所を押すだけでも遊べるように（スペース・Enter と同じ動き）
+  $('oneTouch').addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    director?.pressNext();
+  });
 }
 
 function setupSettings() {
   $('volume').value = settings.volume;
   $('shake').checked = settings.shake;
+  $('oneTouchOn').checked = settings.oneTouch;
+  $('oneTouchOn').addEventListener('change', (e) => {
+    settings.oneTouch = e.target.checked;
+    saveSettings();
+    show('oneTouch', settings.oneTouch && !!director);
+  });
   $('gear').addEventListener('click', () => show('settings', true));
   $('closeSettings').addEventListener('click', () => show('settings', false));
   $('backToStart').addEventListener('click', backToStart);
