@@ -34,7 +34,7 @@ function newLive(scene) {
   const port = { terminal: portAlt('terminal'), skyport: portAlt('skyport'), station: portAlt('station') };
   return {
     scene, hs, altOf, port, t: 0, phase: null, phaseT: 0, launchT: 0, sceneClock: 0, rideFrom: 0, lastH: null, hud: null, hall: null, out: null, scenery: null,
-    showT: 0, arrived: false, topSeen: 0, sign: null, closeT: 0, goT: 0, count: null, countPop: 9, noteT: 9, noteDur: 3, lastA: null,
+    showT: 0, arrived: false, topSeen: 0, closeT: 0, goT: 0, count: null, lastA: null,
   };
 }
 
@@ -1749,27 +1749,6 @@ function makeHud(kit, scene) {
   return { tex, draw, hs: scene.floors.map((f) => heightOf(f.n, scene.floorHeight)) };
 }
 
-// かごの中に浮かぶ文字の板。中身が変わったときだけ描きなおす
-function makeBanner(kit, w, h, paint) {
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d');
-  const tex = new kit.THREE.CanvasTexture(canvas);
-  tex.colorSpace = kit.THREE.SRGBColorSpace;
-  let last = null;
-  return {
-    tex,
-    set(text) {
-      if (text === last) return;
-      last = text;
-      ctx.clearRect(0, 0, w, h);
-      paint(ctx, text);
-      tex.needsUpdate = true;
-    },
-  };
-}
-
 const SHORT_NAMES = { terminal: 'ちじょう', skyport: 'くものうえ', station: 'うちゅう' };
 
 // 行き先の小さな絵（操作盤と途中駅の看板で使う）。s は大きさの倍率（1 で半径 20 ほど）
@@ -2016,45 +1995,7 @@ function buildCar(kit, scene, maker) {
     group.add(holo);
   }
 
-  // 出発のカウントダウン（閉まる扉の丸窓のところ）と、節目のお知らせ（奥のガラスの上の方）
-  const kana = (px) => `bold ${px}px "Yu Gothic UI", "Meiryo", "Hiragino Sans", sans-serif`;
-  const count = makeBanner(kit, 128, 128, (ctx, text) => {
-    ctx.fillStyle = 'rgba(7,20,40,0.85)';
-    ctx.beginPath(); ctx.arc(64, 64, 60, 0, TAU); ctx.fill();
-    ctx.strokeStyle = C.cyan;
-    ctx.lineWidth = 6;
-    ctx.beginPath(); ctx.arc(64, 64, 58, 0, TAU); ctx.stroke();
-    ctx.fillStyle = C.yellow;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = kana(92);
-    ctx.fillText(text, 64, 70);
-  });
-  const countMesh = T.quad(0.48, 0.48, new THREE.MeshBasicMaterial({ map: count.tex, transparent: true, depthWrite: false }), 0, kit.OPEN_H / 2 + 0.2, zi - 0.07, '-z');
-  const note = makeBanner(kit, 512, 128, (ctx, text) => {
-    ctx.fillStyle = 'rgba(7,20,40,0.85)';
-    ctx.beginPath(); ctx.roundRect(4, 4, 504, 120, 36); ctx.fill();
-    ctx.strokeStyle = C.cyan;
-    ctx.lineWidth = 6;
-    ctx.beginPath(); ctx.roundRect(6, 6, 500, 116, 34); ctx.stroke();
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#ffffff';
-    let px = 60;
-    ctx.font = kana(px);
-    while (ctx.measureText(text).width > 440 && px > 24) ctx.font = kana((px -= 4));
-    ctx.fillText(text, 256, 68);
-  });
-  // 目から 0.6 m ほど。縦長の画面でも はみ出さない幅にする
-  const noteMesh = T.mesh(new THREE.PlaneGeometry(0.38, 0.095), new THREE.MeshBasicMaterial({ map: note.tex, transparent: true, depthWrite: false }), 0, 1.3, zs - R + 0.12);
-  for (const m of [countMesh, noteMesh]) {
-    m.renderOrder = 6;
-    m.visible = false;
-    group.add(m);
-  }
-
   live.hud = hud;
-  live.sign = { count, countMesh, note, noteMesh };
   return { group, doors, indicator, panel: { mesh: panel, buttons } };
 }
 
@@ -3191,60 +3132,40 @@ function tick(dtMs, state) {
   }
 }
 
-// 雲と宇宙の境目をこえたときのお知らせ（上りと下り）
+// 雲と宇宙の境目をこえたときの合図の音（上りと下り）
 const MILESTONES = [
-  { alt: 4750, up: 'くもの うえ！' },
-  { alt: 3250, down: 'くもの した！' },
-  { alt: 97000, up: 'うちゅうに はいったよ' },
-  { alt: 50000, down: 'あおい そらに もどったよ' },
+  { alt: 4750, up: true },
+  { alt: 3250, up: false },
+  { alt: 97000, up: true },
+  { alt: 50000, up: false },
 ];
 
+// 文字は出さず、音だけで知らせる
 function updateSigns(L, state, dt, h, A) {
-  const s = L.sign;
-  if (!s) return;
   const riding = state.phase === 'riding';
   const moved = riding && Math.abs(h - L.rideFrom) > 0.01;
-  const say = (text, dur, notes) => {
-    s.note.set(text);
-    L.noteT = 0;
-    L.noteDur = dur;
-    if (notes) state.sfx?.melody(notes, { gap: 0.12, dur: 0.4, peak: 0.025 });
-  };
-  // 出発のカウントダウン: 扉が閉まる間に 3・2・1、閉まったら ★。1階ではこの後すぐロケットに火がつく
+  // 出発のカウントダウン: 扉が閉まる間に 3・2・1、閉まったら高い音。1階ではこの後すぐロケットに火がつく
   if (!riding) {
     L.closeT = 0;
     L.goT = 0;
-    L.noteT = 9;
   } else if (moved) {
-    if (L.goT === 0 && L.closeT > 0) say('しゅっぱつ！', 4);
     L.goT += dt;
   } else if (state.openMs < 0 && state.doorF < 0.999 && (state.doorF > 0.001 || L.closeT > 0)) {
     L.closeT += dt;
   }
-  const label = L.closeT <= 0 || L.goT > 0.7 ? null : L.closeT < 0.7 ? '3' : L.closeT < 1.4 ? '2' : L.closeT < 2.1 ? '1' : '★';
-  if (label !== L.count) {
-    L.count = label;
-    L.countPop = 0;
-    if (label) {
-      s.count.set(label);
-      state.sfx?.melody([label === '★' ? 1046.5 : 659.3], { dur: 0.16, peak: 0.025 });
-    }
+  const beat = L.closeT <= 0 || L.goT > 0.7 ? null : L.closeT < 0.7 ? 3 : L.closeT < 1.4 ? 2 : L.closeT < 2.1 ? 1 : 0;
+  if (beat !== L.count) {
+    L.count = beat;
+    if (beat !== null) state.sfx?.melody([beat === 0 ? 1046.5 : 659.3], { dur: 0.16, peak: 0.025 });
   }
-  L.countPop += dt;
-  s.countMesh.visible = !!label;
-  s.countMesh.scale.setScalar(1 + 0.35 * Math.max(0, 1 - L.countPop / 0.25));
 
   if (moved && L.lastA !== null) {
     for (const m of MILESTONES) {
-      if (m.up && L.lastA < m.alt && A >= m.alt) say(m.up, 3, [784, 1046.5]);
-      if (m.down && L.lastA > m.alt && A <= m.alt) say(m.down, 3, [1046.5, 784]);
+      if (m.up && L.lastA < m.alt && A >= m.alt) state.sfx?.melody([784, 1046.5], { gap: 0.12, dur: 0.4, peak: 0.025 });
+      if (!m.up && L.lastA > m.alt && A <= m.alt) state.sfx?.melody([1046.5, 784], { gap: 0.12, dur: 0.4, peak: 0.025 });
     }
   }
   L.lastA = A;
-  L.noteT += dt;
-  s.noteMesh.visible = riding && L.noteT < L.noteDur;
-  s.noteMesh.material.opacity = 1 - smooth(L.noteDur - 0.5, L.noteDur, L.noteT);
-  s.noteMesh.scale.setScalar(1 + 0.3 * Math.max(0, 1 - L.noteT / 0.25));
 }
 
 export { buildHall, buildCar, buildScenery, buildOutside, tick };

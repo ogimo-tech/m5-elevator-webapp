@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>エレベータに のろう</title>
+<title>バーチャルエレベーターシステム</title>
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.js" } }
 </script>
@@ -14,14 +14,23 @@
   .layer { position: fixed; inset: 0; display: grid; place-items: center; z-index: 10; }
   .hidden { display: none !important; }
 
-  #start { background: radial-gradient(ellipse at 50% 35%, #2c3e57 0%, #121820 70%); }
-  #start .card { width: min(560px, 90vw); text-align: center; }
-  #start h1 { font-size: clamp(36px, 6vw, 60px); margin: 0 0 8px; letter-spacing: .06em; }
-  #start .lead { color: #c9d3df; margin: 0 0 28px; font-size: 18px; }
-  #start label { display: block; text-align: left; color: #c9d3df; font-size: 15px; margin: 14px 0 6px; }
+  #start { background: radial-gradient(ellipse at 50% 35%, #2c3e57 0%, #121820 70%); display: flex; overflow-y: auto; }
+  /* 縦にはみ出したときも上が切れずにスクロールできるよう、flex と margin: auto で真ん中に置く */
+  #start .card { width: min(660px, 92vw); text-align: center; padding: 20px 0; margin: auto; }
+  #start h1 { font-size: clamp(28px, 5.4vw, 46px); line-height: 1.25; margin: 0 0 8px; letter-spacing: .04em; }
+  #start .lead { color: #c9d3df; margin: 0 0 20px; font-size: 18px; }
+  .picks { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+  .picks .pick { flex: 0 0 calc((100% - 24px) / 3); box-sizing: border-box; display: flex; flex-direction: column; padding: 0; border-radius: 14px; border: 4px solid transparent;
+    background: #2a3440; color: #fff; overflow: hidden; cursor: pointer; font: inherit; -webkit-tap-highlight-color: transparent; }
+  .picks .pick img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; }
+  .picks .pick span { padding: 6px 4px 8px; font-size: 14px; font-weight: 700; color: #c9d3df; }
+  .picks .pick.now { border-color: #ffb347; background: #ffb347; transform: scale(1.04); }
+  .picks .pick.now span { color: #2a1a00; }
+  .picks .pick:active { transform: scale(.96); }
+  @media (max-width: 480px) { .picks .pick { flex-basis: calc((100% - 12px) / 2); } }
   #start select { width: 100%; font-size: 18px; padding: 10px; border-radius: 10px; border: 0; }
-  #start .buttons { display: grid; gap: 12px; margin-top: 26px; }
-  #start button { font-size: 22px; font-weight: 700; padding: 18px; border-radius: 14px; border: 0; cursor: pointer; }
+  #start .buttons { display: grid; gap: 12px; margin: 22px auto 0; max-width: 560px; }
+  #start .buttons button { font-size: 22px; font-weight: 700; padding: 18px; border-radius: 14px; border: 0; cursor: pointer; }
   #connect { background: #ffb347; color: #222; }
   #connect:disabled { background: #6b6b6b; color: #bbb; cursor: not-allowed; }
   #trial { background: #5cc8f0; color: #0f2230; }
@@ -45,17 +54,15 @@
   #gear { width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgba(0,0,0,.55);
     color: #fff; font-size: 24px; cursor: pointer; }
 
-  #sceneBtn { height: 36px; padding: 0 14px; border-radius: 18px; border: 2px solid rgba(255,255,255,.7);
+  #sceneBtn { height: 40px; padding: 0 14px 0 4px; border-radius: 20px; display: flex; align-items: center; gap: 8px; border: 2px solid rgba(255,255,255,.7);
     background: rgba(0,0,0,.55); color: #fff; font-size: 15px; font-weight: 700; cursor: pointer; }
   @media (max-width: 640px) { #status { display: none; } #hud { top: 72px; } }
-  #scenes { background: rgba(0,0,0,.6); }
-  #sceneList { display: grid; gap: 10px; }
-  #sceneList button { font-size: 20px; font-weight: 700; padding: 14px; border-radius: 12px; border: 0;
-    background: #3a4757; color: #fff; cursor: pointer; }
-  #sceneList button.now { background: #ffb347; color: #222; }
+  #sceneBtn img { width: 48px; height: 30px; object-fit: cover; border-radius: 14px 6px 6px 14px; }
+  #scenes { background: rgba(0,0,0,.6); display: flex; overflow-y: auto; padding: 12px; box-sizing: border-box; }
 
   #settings { background: rgba(0,0,0,.6); }
   #settings .card, #scenes .card, #lost .card { background: #1e252e; padding: 24px 28px; border-radius: 16px; width: min(420px, 90vw); }
+  #scenes .card { width: min(660px, 92vw); margin: auto; }
   #settings h2, #scenes h2, #lost h2 { margin: 0 0 16px; font-size: 22px; }
   #settings label { display: flex; justify-content: space-between; align-items: center; margin: 14px 0; font-size: 17px; }
   #settings input[type=range] { width: 55%; }
@@ -72,10 +79,9 @@
 
 <div id="start" class="layer">
   <div class="card">
-    <h1>エレベータに のろう</h1>
+    <h1>バーチャル<wbr>エレベーター<wbr>システム</h1>
     <p class="lead">パネルの ▲▼ で よんで、のって、いきたい かいへ。</p>
-    <label for="scene">光景</label>
-    <select id="scene"></select>
+    <div id="scenePick" class="picks" aria-label="けしきを えらぶ"></div>
     <div class="buttons">
       <button id="connect">パネルにつなぐ</button>
       <button id="trial">パネルなしで試す</button>
@@ -111,7 +117,7 @@
 <div id="scenes" class="layer hidden">
   <div class="card">
     <h2>けしきを かえる</h2>
-    <div id="sceneList"></div>
+    <div id="sceneList" class="picks"></div>
     <button class="secondary" id="closeScenes">とじる</button>
   </div>
 </div>

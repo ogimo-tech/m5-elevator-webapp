@@ -121,7 +121,8 @@ function play(hello, maker) {
   if (settings.bgm) bgm?.play(sceneId);
   offDisconnect = panel.onDisconnect(onPanelLost);
   $('status').textContent = `${panel.name}・${maker.name}`;
-  $('sceneBtn').textContent = `けしき：${scene.name}`;
+  $('sceneBtn').innerHTML = `<img src="./img/scenes/${scene.id}.jpg" alt="">けしき`;
+  $('sceneBtn').title = scene.name;
   show('start', false);
   show('lost', false);
   show('scenes', false);
@@ -157,7 +158,7 @@ function changeScene(id) {
   if (!director || id === sceneId) return;
   settings.sceneId = id;
   saveSettings();
-  $('scene').value = id;
+  markScene($('scenePick'), id);
   // いまいる階が新しい背景にもあればそこから始める（無ければ基準階）
   play({ floor: director.player }, current.maker);
 }
@@ -178,12 +179,14 @@ function backToStart() {
 }
 
 function setupStartScreen() {
-  for (const s of SCENES) $('scene').add(new Option(s.name, s.id, false, s.id === settings.sceneId));
-  for (const m of MAKERS) $('trialPattern').add(new Option(`パネルなしの柄: ${m.name}`, String(m.pattern)));
-  $('scene').addEventListener('change', (e) => {
-    settings.sceneId = e.target.value;
+  const pick = $('scenePick');
+  sceneCards(pick, (id) => {
+    settings.sceneId = id;
     saveSettings();
+    markScene(pick, id);
   });
+  markScene(pick, settings.sceneId);
+  for (const m of MAKERS) $('trialPattern').add(new Option(`パネルなしの柄: ${m.name}`, String(m.pattern)));
 
   if (!bleSupported()) {
     $('connect').disabled = true;
@@ -297,17 +300,32 @@ function setupLost() {
   $('lostToStart').addEventListener('click', backToStart);
 }
 
-function setupScenes() {
-  const list = $('sceneList');
+// 背景は文字が読めなくても選べるよう、その光景の絵で選ぶ
+function sceneCards(list, onPick) {
   for (const s of SCENES) {
     const b = document.createElement('button');
-    b.textContent = s.name;
+    b.className = 'pick';
     b.dataset.id = s.id;
-    b.addEventListener('click', () => changeScene(s.id));
+    const img = document.createElement('img');
+    img.src = `./img/scenes/${s.id}.jpg`;
+    img.alt = '';
+    const name = document.createElement('span');
+    name.textContent = s.name;
+    b.append(img, name);
+    b.addEventListener('click', () => onPick(s.id));
     list.appendChild(b);
   }
+}
+
+function markScene(list, id) {
+  for (const b of list.children) b.classList.toggle('now', b.dataset.id === id);
+}
+
+function setupScenes() {
+  const list = $('sceneList');
+  sceneCards(list, changeScene);
   $('sceneBtn').addEventListener('click', () => {
-    for (const b of list.children) b.classList.toggle('now', b.dataset.id === sceneId);
+    markScene(list, sceneId);
     show('scenes', true);
   });
   $('closeScenes').addEventListener('click', () => show('scenes', false));

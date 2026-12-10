@@ -76,3 +76,8 @@ test('どの光景も、かごと乗り場の足音の床を決めている', ()
     assert.ok(STEP_KINDS.includes(s.hall.step), `${s.id} hall.step`);
   }
 });
+
+test('どの光景にも、選ぶ画面に出す絵がある', async () => {
+  const { existsSync } = await import('node:fs');
+  for (const s of SCENES) assert.ok(existsSync(new URL(`../img/scenes/${s.id}.jpg`, import.meta.url)), `${s.id}.jpg がない`);
+});
