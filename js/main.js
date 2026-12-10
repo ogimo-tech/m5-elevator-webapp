@@ -8,7 +8,7 @@ import { Director } from './director.js';
 import { checkStyleContract } from './world/contract.js';
 import { PanelLink, bleSupported } from './ble.js';
 import { FakePanel } from './fakePanel.js';
-import { handshake } from './linkSession.js';
+import { handshake, keepReconnecting } from './linkSession.js';
 import { actionForKey } from './keys.js';
 import { SCENES, sceneById } from '../scenes/index.js';
 import { MAKERS, makerFor } from '../makers/index.js';
@@ -73,6 +73,9 @@ function teardown() {
 }
 
 const LOST_TEXT = $('lost').querySelector('p').textContent;
+const SEARCH_TEXT = 'パネルを さがしています…　リセットしたときは、パネルの A/B/C でメーカーを選ぶと つながります';
+let lostSeq = 0;
+let current = null;
 const setLostNote = (text) => {
   $('lost').querySelector('p').textContent = text;
 };
@@ -93,9 +96,17 @@ async function begin(note) {
     note(err.message);
     return false;
   }
+  play(hello, makerFor(hello.pattern));
+  setNote('');
+  setLostNote(LOST_TEXT);
+  return true;
+}
+
+// 遊ぶ画面を作る。背景を替えるときは、パネルとつないだまま、ここだけやり直す
+function play(hello, maker) {
   const scene = sceneById(settings.sceneId);
-  const maker = makerFor(hello.pattern);
   teardown();
+  current = { maker };
   view = new View(canvas, scene, maker, settings, ambient);
   director = new Director({
     panel,
@@ -108,23 +119,51 @@ async function begin(note) {
   director.start(hello);
   sceneId = scene.id;
   if (settings.bgm) bgm?.play(sceneId);
-  offDisconnect = panel.onDisconnect(() => {
-    director?.stop();
-    bgm?.stop();
-    show('lost', true);
-  });
+  offDisconnect = panel.onDisconnect(onPanelLost);
   $('status').textContent = `${panel.name}・${maker.name}`;
+  $('sceneBtn').textContent = `けしき：${scene.name}`;
   show('start', false);
   show('lost', false);
+  show('scenes', false);
   show('hud', true);
   show('here', true);
   show('oneTouch', settings.oneTouch);
-  setNote('');
-  setLostNote(LOST_TEXT);
-  return true;
+}
+
+function onPanelLost() {
+  director?.stop();
+  bgm?.stop();
+  show('scenes', false);
+  show('settings', false);
+  show('lost', true);
+  autoReconnect();
+}
+
+// パネルをリセットしたとき（声の柄を替えるなど）は、起動してメーカーを選ぶまで待って自動でつなぎ直す
+function autoReconnect() {
+  const seq = ++lostSeq;
+  const link = panel;
+  return keepReconnecting({
+    reconnect: () => link.reconnect(),
+    begin: () => begin(setLostNote),
+    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    isActive: () => seq === lostSeq && panel === link,
+    onTry: (n) => setLostNote(n === 1 ? SEARCH_TEXT : `${SEARCH_TEXT}（${n}回目）`),
+  });
+}
+
+function changeScene(id) {
+  show('scenes', false);
+  if (!director || id === sceneId) return;
+  settings.sceneId = id;
+  saveSettings();
+  $('scene').value = id;
+  // いまいる階が新しい背景にもあればそこから始める（無ければ基準階）
+  play({ floor: director.player }, current.maker);
 }
 
 function backToStart() {
+  lostSeq++;
   teardown();
   if (panel instanceof FakePanel) panel.dispose();
   else panel?.disconnect();
@@ -133,6 +172,7 @@ function backToStart() {
   show('here', false);
   show('oneTouch', false);
   show('settings', false);
+  show('scenes', false);
   show('lost', false);
   show('start', true);
 }
@@ -200,7 +240,7 @@ function setupKeys() {
   window.addEventListener('keydown', (e) => {
     const action = actionForKey(e.key);
     if (!action || !director || e.repeat) return;
-    if (!$('settings').classList.contains('hidden') || !$('lost').classList.contains('hidden')) return;
+    if (['settings', 'lost', 'scenes'].some((id) => !$(id).classList.contains('hidden'))) return;
     e.preventDefault();
     // フォーカスの残ったボタン（歯車など）がスペース・Enter で押されないように
     document.activeElement?.blur?.();
@@ -252,16 +292,25 @@ function setupSettings() {
 }
 
 function setupLost() {
-  $('reconnect').addEventListener('click', () => whileBusy(['reconnect', 'lostToStart'], async () => {
-    try {
-      await panel.reconnect();
-    } catch (err) {
-      setLostNote(`つなげませんでした: ${err.message}`);
-      return;
-    }
-    await begin(setLostNote);
-  }));
+  // 待たずにすぐ探し直す（くり返しは autoReconnect が続ける）
+  $('reconnect').addEventListener('click', () => autoReconnect());
   $('lostToStart').addEventListener('click', backToStart);
+}
+
+function setupScenes() {
+  const list = $('sceneList');
+  for (const s of SCENES) {
+    const b = document.createElement('button');
+    b.textContent = s.name;
+    b.dataset.id = s.id;
+    b.addEventListener('click', () => changeScene(s.id));
+    list.appendChild(b);
+  }
+  $('sceneBtn').addEventListener('click', () => {
+    for (const b of list.children) b.classList.toggle('now', b.dataset.id === sceneId);
+    show('scenes', true);
+  });
+  $('closeScenes').addEventListener('click', () => show('scenes', false));
 }
 
 function startDebugView(params) {
@@ -284,5 +333,6 @@ if (params.has('view')) {
   setupStartScreen();
   setupSettings();
   setupLost();
+  setupScenes();
   setupKeys();
 }

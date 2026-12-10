@@ -45,9 +45,18 @@
   #gear { width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgba(0,0,0,.55);
     color: #fff; font-size: 24px; cursor: pointer; }
 
+  #sceneBtn { height: 36px; padding: 0 14px; border-radius: 18px; border: 2px solid rgba(255,255,255,.7);
+    background: rgba(0,0,0,.55); color: #fff; font-size: 15px; font-weight: 700; cursor: pointer; }
+  @media (max-width: 640px) { #status { display: none; } #hud { top: 72px; } }
+  #scenes { background: rgba(0,0,0,.6); }
+  #sceneList { display: grid; gap: 10px; }
+  #sceneList button { font-size: 20px; font-weight: 700; padding: 14px; border-radius: 12px; border: 0;
+    background: #3a4757; color: #fff; cursor: pointer; }
+  #sceneList button.now { background: #ffb347; color: #222; }
+
   #settings { background: rgba(0,0,0,.6); }
-  #settings .card, #lost .card { background: #1e252e; padding: 24px 28px; border-radius: 16px; width: min(420px, 90vw); }
-  #settings h2, #lost h2 { margin: 0 0 16px; font-size: 22px; }
+  #settings .card, #scenes .card, #lost .card { background: #1e252e; padding: 24px 28px; border-radius: 16px; width: min(420px, 90vw); }
+  #settings h2, #scenes h2, #lost h2 { margin: 0 0 16px; font-size: 22px; }
   #settings label { display: flex; justify-content: space-between; align-items: center; margin: 14px 0; font-size: 17px; }
   #settings input[type=range] { width: 55%; }
   .card button.primary { width: 100%; margin-top: 16px; font-size: 18px; font-weight: 700; padding: 14px;
@@ -82,6 +91,7 @@
 
 <div id="hud" class="hidden">
   <span id="status"></span>
+  <button id="sceneBtn" aria-label="けしきを かえる"></button>
   <button id="gear" aria-label="設定">⚙</button>
 </div>
 
@@ -95,6 +105,14 @@
     <label>大きい「すすむ」ボタン <input id="oneTouchOn" type="checkbox"></label>
     <button class="primary" id="closeSettings">閉じる</button>
     <button class="secondary" id="backToStart">はじめの画面にもどる</button>
+  </div>
+</div>
+
+<div id="scenes" class="layer hidden">
+  <div class="card">
+    <h2>けしきを かえる</h2>
+    <div id="sceneList"></div>
+    <button class="secondary" id="closeScenes">とじる</button>
   </div>
 </div>
 

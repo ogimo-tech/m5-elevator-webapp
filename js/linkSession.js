@@ -43,3 +43,22 @@ export async function handshake(panel, timeoutMs = 3000, { busyTimeoutMs = 60000
   }
   return { pattern: info.pattern, floor: info.floor, version: info.version };
 }
+
+// 切れたパネルを探し続け、つながったら連動を始める。パネルをリセットした直後は、起動して電波を出すまで
+// つながらず、メーカー選びが終わるまで連動も始まらないので、1回で諦めずにくり返す。
+// isActive が false になったら（はじめの画面へ戻ったなど）やめて false を返す。
+export async function keepReconnecting({ reconnect, begin, sleep, isActive, onTry, retryMs = 2500 }) {
+  for (let attempt = 1; isActive(); attempt++) {
+    onTry?.(attempt);
+    try {
+      await reconnect();
+    } catch {
+      await sleep(retryMs);
+      continue;
+    }
+    if (!isActive()) return false;
+    if (await begin()) return true;
+    await sleep(retryMs);
+  }
+  return false;
+}

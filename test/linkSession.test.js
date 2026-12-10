@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { handshake } from '../js/linkSession.js';
+import { handshake, keepReconnecting } from '../js/linkSession.js';
 import { encode } from '../js/protocol.js';
 
 // 送ったものを記録し、決めた応答を返す偽のパネル
@@ -84,4 +84,55 @@ test('handshake のタイムアウト', async () => {
   const panel = scriptedPanel({});
   await assert.rejects(handshake(panel, 50), { message: 'パネルの版が古いか、別の機器です' });
   assert.deepEqual(panel.sent, ['#HELLO!']);
+});
+
+test('つなぎ直しは、パネルが見つかって連動が始まるまでくり返す', async () => {
+  const log = [];
+  let tries = 0;
+  const ok = await keepReconnecting({
+    reconnect: async () => {
+      tries++;
+      log.push(`reconnect${tries}`);
+      if (tries < 3) throw new Error('まだ見つからない');
+    },
+    begin: async () => {
+      log.push('begin');
+      return true;
+    },
+    sleep: async (ms) => log.push(`sleep${ms}`),
+    isActive: () => true,
+    retryMs: 2000,
+  });
+  assert.equal(ok, true);
+  assert.deepEqual(log, ['reconnect1', 'sleep2000', 'reconnect2', 'sleep2000', 'reconnect3', 'begin']);
+});
+
+test('つなぎ直しは、連動に失敗しても（リセット直後でメーカー選びが長いなど）また試す', async () => {
+  let begins = 0;
+  const ok = await keepReconnecting({
+    reconnect: async () => {},
+    begin: async () => ++begins >= 2,
+    sleep: async () => {},
+    isActive: () => true,
+  });
+  assert.equal(ok, true);
+  assert.equal(begins, 2);
+});
+
+test('つなぎ直しは、やめた（はじめの画面へ戻った）ら止まり、つながっても連動を始めない', async () => {
+  let active = true;
+  let begun = false;
+  const ok = await keepReconnecting({
+    reconnect: async () => {
+      active = false;
+    },
+    begin: async () => {
+      begun = true;
+      return true;
+    },
+    sleep: async () => {},
+    isActive: () => active,
+  });
+  assert.equal(ok, false);
+  assert.equal(begun, false);
 });
