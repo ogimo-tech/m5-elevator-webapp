@@ -133,7 +133,7 @@ export class View {
     }
     if (this.gaze && hint.last) {
       // 止まってから振り向き始める。向き終わりは faceDoors で待つ
-      this.gaze.returnAt = gazeReturnAt(this.time + ms, gazeSpec);
+      this.gaze.returnAt = gazeReturnAt(this.time + ms, gazeSpec, this.gaze.start);
       this.gazeDone = new Promise((resolve) => { this.gaze.done = resolve; });
     }
     const step = this.tween(ms, (f) => {

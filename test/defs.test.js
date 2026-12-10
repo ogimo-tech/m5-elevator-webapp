@@ -6,8 +6,8 @@ import mansion from '../scenes/mansion.js';
 
 const SOUND_NAMES = ['UPV', 'DNV', 'UPCH', 'DNCH', 'GOUP', 'GODN', 'OPEN', 'CLOSE', 'F1', 'F2', 'F3'];
 
-test('3柄すべてに音の長さがそろい、柄番号が重ならない', () => {
-  assert.deepEqual(MAKERS.map((m) => m.pattern).sort(), [0, 1, 2]);
+test('全柄に音の長さがそろい、柄番号が重ならない', () => {
+  assert.deepEqual(MAKERS.map((m) => m.pattern).sort(), [0, 1, 2, 3]);
   for (const m of MAKERS) {
     for (const name of SOUND_NAMES) {
       assert.equal(typeof m.soundMs[name], 'number', `${m.name} の ${name}`);
@@ -80,4 +80,12 @@ test('どの光景も、かごと乗り場の足音の床を決めている', ()
 test('どの光景にも、選ぶ画面に出す絵がある', async () => {
   const { existsSync } = await import('node:fs');
   for (const s of SCENES) assert.ok(existsSync(new URL(`../img/scenes/${s.id}.jpg`, import.meta.url)), `${s.id}.jpg がない`);
+});
+
+test('おぎもてっく号はゲームだけの柄で、パネルの柄番号（0〜2）とは別', () => {
+  const m = makerFor(3);
+  assert.equal(m.name, 'おぎもてっく号');
+  assert.equal(m.gameOnly, true);
+  assert.equal(m.indicator.arrow, 'tomo');
+  assert.ok(MAKERS.filter((x) => !x.gameOnly).every((x) => x.pattern <= 2));
 });

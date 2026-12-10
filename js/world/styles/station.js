@@ -1226,6 +1226,11 @@ export function buildCar(kit, scene, maker) {
     }
   });
   panel.add(at(grille, 0, -0.5, 0.002));
+  // 操作盤のすぐ下に、作った会社の銘板
+  const plateW = 0.28;
+  const plateY = 1.2 - panelH / 2 - 0.075;
+  group.add(kit.boxBetween(panelX - plateW / 2 - 0.008, panelX + plateW / 2 + 0.008, plateY - 0.052, plateY + 0.052, zp - 0.004, zi, R.steelDark));
+  group.add(at(kit.ogimo.nameplate(plateW), panelX, plateY, zp - 0.0045, Math.PI));
 
   // 扉の反対側の袖: 路線図と、ゆずりあいの印
   const sx = -panelX;
@@ -1341,9 +1346,10 @@ function departureBoard(kit, wM = 2.5) {
   g.add(at(kit.plane(wM, hM, new THREE.MeshBasicMaterial({ map: tex, toneMapped: false })), 0, 0, 0.062));
   for (const s of [-1, 1]) g.add(kit.box(0.03, 0.6, 0.03, kit.mat('#8e959b', { metalness: 0.6 }), s * wM * 0.38, hM / 2 + 0.33, 0));
   let key = '';
-  const show = (mode, blink) => {
+  // ogimo: 臨時列車「おぎも号」が来るときは、いちばん上の段をそれにする
+  const show = (mode, blink, ogimo = false) => {
     const now = new Date();
-    const k = `${mode}${blink}${now.getMinutes()}`;
+    const k = `${mode}${blink}${ogimo}${now.getMinutes()}`;
     if (k === key) return;
     key = k;
     const w = canvas.width;
@@ -1358,15 +1364,16 @@ function departureBoard(kit, wM = 2.5) {
       txt(ctx, '3両', 610, y, 28, '#e8e8e8');
     };
     txt(ctx, '1', 18, 34, 30, '#ffffff');
-    row(36, 'かくえき', COL.ledGreen, ST.dest, hhmm(t1));
+    if (ogimo) row(36, 'りんじ', '#ffe14a', TRAIN_OGIMO.dest, hhmm(t1));
+    else row(36, 'かくえき', COL.ledGreen, ST.dest, hhmm(t1));
     row(92, 'きゅうこう', '#ff5a4a', ST.dest2, hhmm(t2));
     ctx.fillStyle = '#1c2024';
     ctx.fillRect(0, 124, w, 2);
     const msg = {
       idle: ['つぎの でんしゃを おまちください', COL.ledGreen],
-      approach: ['まもなく でんしゃが まいります', '#ffe14a'],
+      approach: [ogimo ? 'まもなく りんじれっしゃ おぎも号が まいります' : 'まもなく でんしゃが まいります', '#ffe14a'],
       opening: [`${ST.name}  ${ST.name} です`, COL.led],
-      dwell: [`${ST.dest} ゆき  ていしゃちゅう`, COL.led],
+      dwell: [`${ogimo ? TRAIN_OGIMO.dest : `${ST.dest} ゆき`}  ていしゃちゅう`, COL.led],
       closing: ['ドアが しまります  ごちゅうい ください', '#ff5a4a'],
       departing: ['はっしゃ します', '#ff5a4a'],
     }[mode];
@@ -1464,11 +1471,112 @@ const ART = {
   },
 };
 
+// 「おぎもてっく はつめいてん」の絵: パソコン・はんだごて・ロボットの手。og は kit.ogimo
+function drawInvent(ctx, w, h, og) {
+  const { GREEN } = og;
+  ctx.fillStyle = GREEN.cream;
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = 'rgba(134,227,58,0.22)';
+  for (let y = 18; y < h; y += 34) for (let x = (y / 34) % 2 ? 18 : 35; x < w; x += 34) {
+    ctx.beginPath();
+    ctx.arc(x, y, 4, 0, 7);
+    ctx.fill();
+  }
+  const band = ctx.createLinearGradient(0, 0, w, 0);
+  band.addColorStop(0, GREEN.a);
+  band.addColorStop(0.55, GREEN.b);
+  band.addColorStop(1, GREEN.c);
+  ctx.fillStyle = band;
+  ctx.fillRect(0, h * 0.3, w, 8);
+  // 机
+  ctx.fillStyle = '#d9a86a';
+  ctx.fillRect(0, h * 0.7, w, h * 0.3);
+  ctx.fillStyle = '#b9854a';
+  ctx.fillRect(0, h * 0.7, w, 8);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  // パソコン（画面に ともくん）
+  const [px, py] = [w * 0.5, h * 0.7];
+  rr(ctx, px - 92, py - 150, 184, 122, 10, '#2b3138');
+  rr(ctx, px - 82, py - 140, 164, 102, 6, '#e9fbdc');
+  ctx.strokeStyle = GREEN.deep;
+  ctx.lineWidth = 3;
+  for (let i = 0; i < 3; i++) {
+    ctx.beginPath();
+    ctx.moveTo(px - 70, py - 122 + i * 18);
+    ctx.lineTo(px - 70 + [50, 34, 44][i], py - 122 + i * 18);
+    ctx.stroke();
+  }
+  og.drawTomo(ctx, px + 38, py - 42, 50, 86, { wave: 0.3 });
+  ctx.fillStyle = '#9aa1a8';
+  ctx.beginPath();
+  ctx.moveTo(px - 104, py - 26);
+  ctx.lineTo(px + 104, py - 26);
+  ctx.lineTo(px + 120, py - 6);
+  ctx.lineTo(px - 120, py - 6);
+  ctx.closePath();
+  ctx.fill();
+  // ロボットの手（左）: 手首・手のひら・関節のある3本の指
+  ctx.save();
+  ctx.translate(w * 0.14, h * 0.69);
+  ctx.rotate(-0.12);
+  rr(ctx, -18, -70, 36, 70, 8, '#8fa0ad', '#3c4650', 3);
+  rr(ctx, -30, -122, 60, 56, 12, '#c8d2da', '#3c4650', 3);
+  for (const [dx, len, a] of [[-20, 44, -0.25], [0, 52, 0], [20, 44, 0.25]]) {
+    ctx.save();
+    ctx.translate(dx, -120);
+    ctx.rotate(a);
+    rr(ctx, -7, -len, 14, len / 2 + 2, 6, '#c8d2da', '#3c4650', 3);
+    rr(ctx, -7, -len / 2, 14, len / 2, 6, '#c8d2da', '#3c4650', 3);
+    ctx.fillStyle = GREEN.a;
+    ctx.beginPath();
+    ctx.arc(0, -len / 2, 5, 0, 7);
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.fillStyle = GREEN.b;
+  ctx.beginPath();
+  ctx.arc(0, -94, 9, 0, 7);
+  ctx.fill();
+  ctx.restore();
+  // はんだごて（右）: 台の上で、先から湯気
+  ctx.save();
+  ctx.translate(w * 0.86, h * 0.7);
+  rr(ctx, -34, -10, 68, 12, 4, '#4a525a');
+  ctx.strokeStyle = '#8a939b';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  for (let i = 0; i < 5; i++) ctx.ellipse(0, -18 - i * 10, 14, 5, -0.5, 0, 7);
+  ctx.stroke();
+  ctx.rotate(-0.55);
+  rr(ctx, -9, -150, 18, 70, 8, '#2f8fd8', '#1d4f7a', 3);
+  ctx.fillStyle = '#c9ced2';
+  ctx.fillRect(-4, -84, 8, 48);
+  ctx.fillStyle = '#e07a2a';
+  ctx.beginPath();
+  ctx.moveTo(-4, -36);
+  ctx.lineTo(4, -36);
+  ctx.lineTo(0, -22);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(120,130,140,0.55)';
+  ctx.lineWidth = 3;
+  for (const dx of [0, 12]) {
+    ctx.beginPath();
+    ctx.moveTo(w * 0.86 - 16 + dx, h * 0.7 - 36);
+    ctx.bezierCurveTo(w * 0.86 - 28 + dx, h * 0.7 - 56, w * 0.86 - 4 + dx, h * 0.7 - 66, w * 0.86 - 16 + dx, h * 0.7 - 86);
+    ctx.stroke();
+  }
+  og.drawOgimoLogo(ctx, w / 2, h * 0.97, h * 0.1, { sub: '' });
+}
+
 function poster(kit, R, wM, hM, art, lines, color = COL.ink) {
   const g = new kit.THREE.Group();
   g.add(kit.box(wM + 0.08, hM + 0.08, 0.03, R.steelDark));
   const p = board(kit, wM, hM, 384, (ctx, w, h) => {
-    ART[art](ctx, w, h);
+    if (art === 'invent') drawInvent(ctx, w, h, kit.ogimo);
+    else ART[art](ctx, w, h);
     lines.forEach(([s, y, px], i) => {
       ctx.lineJoin = 'round';
       ctx.font = `bold ${px}px ${FONT}`;
@@ -1658,6 +1766,104 @@ function mokumo(kit, R) {
   return { group, pose };
 }
 
+// ───── おぎもてっく の遊び心 ─────
+
+// ともくん さがし。扉が開いたときに見ている側（かごの中からは扉の外、乗り場からは扉のまわり）の場所から選び、
+// 前と同じ場所は避ける。hideAndSeek は開いた瞬間に spots を読むので、閉まっている間に中身を入れ替えておく
+function tomoSeek(kit, f, { car, hall }, seed) {
+  const spots = [];
+  const seek = kit.ogimo.hideAndSeek(spots, { seed });
+  const pos = seek.group.position;
+  let mode = null;
+  const refill = (list) => {
+    const other = list.filter((p) => !seek.group.visible || Math.abs(p.x - pos.x) + Math.abs(p.y - pos.y) + Math.abs(p.z - pos.z) > 0.01);
+    spots.splice(0, spots.length, ...(other.length ? other : list));
+  };
+  const update = (dt, s) => {
+    const here = s.floor === f.n;
+    // 前に来たときの場所に残ったままだと、次に着いたとき扉の窓から見えてから跳ぶので、離れたら隠す
+    if (!here) seek.group.visible = false;
+    const doorF = here ? s.doorF : 0;
+    if (doorF <= 0.5) {
+      const m = s.inCar ? 'car' : 'hall';
+      if (m !== mode) {
+        mode = m;
+        refill(s.inCar ? car : hall);
+      }
+    } else {
+      mode = null;
+    }
+    // 閉まった姿を一度も通らずに開いた（いきなり開いた場面から始まった）ときも、候補を空にしない
+    if (!spots.length) refill(s.inCar ? car : hall);
+    seek.update(dt, doorF);
+  };
+  return { group: seek.group, update };
+}
+
+// 自動販売機「おぎもドリンク」。緑の機体に ともくんの顔
+function ogimoVending(kit) {
+  const { GREEN, drawTomo } = kit.ogimo;
+  const g = new kit.THREE.Group();
+  g.add(kit.box(1.0, 1.83, 0.7, kit.mat('#3cbf6a', { roughness: 0.4 }), 0, 0.915, 0));
+  const front = board(kit, 0.92, 1.72, 384, (ctx, w, h) => {
+    ctx.fillStyle = GREEN.pale;
+    ctx.fillRect(0, 0, w, h);
+    const band = ctx.createLinearGradient(0, 0, w, 0);
+    band.addColorStop(0, GREEN.a);
+    band.addColorStop(0.55, GREEN.b);
+    band.addColorStop(1, GREEN.c);
+    ctx.fillStyle = band;
+    ctx.fillRect(0, 0, w, 74);
+    ctx.fillStyle = GREEN.line;
+    ctx.fillRect(0, 74, w, 4);
+    drawTomo(ctx, 40, 70, 34, 58, {});
+    ctx.lineJoin = 'round';
+    ctx.font = `bold 34px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.strokeStyle = GREEN.line;
+    ctx.lineWidth = 6;
+    ctx.strokeText('おぎもドリンク', w / 2 + 26, 40, w - 100);
+    txt(ctx, 'おぎもドリンク', w / 2 + 26, 40, 34, '#ffffff', { maxW: w - 100 });
+    rr(ctx, 16, 92, w - 32, h * 0.47, 10, '#fbfff5', GREEN.deep, 3);
+    const cols = [GREEN.a, '#ffd84a', GREEN.c, '#ff9a6b', GREEN.b, '#8fd0ff', '#5fae52', '#f6a3c4'];
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 8; c++) {
+        const x = 32 + c * 41;
+        const y = 108 + r * 104;
+        rr(ctx, x, y, 26, 62, 7, cols[(c + r * 3) % 8]);
+        // 3段目の まん中は ともくんの缶
+        if (r === 1 && (c === 3 || c === 4)) drawTomo(ctx, x + 13, y + 56, 18, 34, {});
+        else rr(ctx, x + 4, y + 22, 18, 18, 3, 'rgba(255,255,255,0.75)');
+        rr(ctx, x, y + 70, 26, 12, 4, r === 0 ? '#e2463c' : '#2f6fd8');
+      }
+    }
+    // 下の段: 大きな ともくんの顔と、お金を入れるところ
+    rr(ctx, 26, h * 0.6, 200, 150, 16, '#ffffff', GREEN.deep, 4);
+    drawTomo(ctx, 136, h * 0.6 + 142, 80, 128, { wave: 0.3 });
+    rr(ctx, w - 110, h * 0.6, 84, 120, 8, '#2a3138');
+    rr(ctx, w - 98, h * 0.6 + 12, 60, 22, 4, '#7dffb0');
+    txt(ctx, 'OGIMO', w - 68, h * 0.6 + 96, 22, GREEN.a);
+    rr(ctx, 30, h * 0.84, w - 60, 70, 10, '#1d2227');
+  }, { lit: true });
+  g.add(at(front, 0, 0.93, 0.352));
+  return g;
+}
+
+// オカン（切り抜きの立て看板）。腕の目標(0〜1) を毎回渡すと、ゆっくり上げ下げし、上がっている間は 0.8〜1 を行き来して手をふる
+function okanBoard(kit, height) {
+  const group = kit.ogimo.okanStandee(height);
+  let a = 0;
+  let t = 0;
+  group.userData.setArms(0);
+  const update = (dt, target) => {
+    t += dt;
+    a += (target - a) * Math.min(1, dt / 160);
+    group.userData.setArms(a > 0.8 ? 0.8 + 0.2 * (0.5 + 0.5 * Math.sin(t / 170)) : a);
+  };
+  return { group, update };
+}
+
 // ───── B2 ホーム ─────
 
 const CAR_L = 15.6;
@@ -1673,10 +1879,12 @@ const TRAIN_LOOKS = [
   { band: '#e8679a', pin: '#ffe58a' },
 ];
 const TRAIN_SPECIAL = { band: '#58b2ea', pin: '#ffffff', special: true };
+// ときどき来る緑の臨時列車「おぎも号」
+const TRAIN_OGIMO = { band: '#3cc46a', pin: '#1b1b1b', ogimo: true, kind: 'りんじ', dest: 'おぎもてっく ゆき' };
 // 発車の合図。この駅だけの3つの音
 const DEPART_NOTES = [880.0, 740.0, 1174.7];
 
-function drawTrainSide(ctx, w, h, look) {
+function drawTrainSide(ctx, w, h, look, og) {
   const X = (m) => ((m + CAR_L / 2) / CAR_L) * w;
   const Y = (m) => ((2.55 - m) / 2.7) * h;
   const R = (x0, x1, y0, y1) => [X(x0), Y(y1), X(x1) - X(x0), Y(y0) - Y(y1)];
@@ -1688,7 +1896,15 @@ function drawTrainSide(ctx, w, h, look) {
     cloud(ctx, 0, 0, s, '#ffffff', true);
     ctx.restore();
   };
-  ctx.fillStyle = look.special ? '#dff2ff' : '#eef1f2';
+  // 絵は横に引きのばして貼られるので、横を縮めて描く
+  const squeezed = (m, y, fn) => {
+    ctx.save();
+    ctx.translate(X(m), Y(y));
+    ctx.scale(0.7, 1);
+    fn();
+    ctx.restore();
+  };
+  ctx.fillStyle = look.special ? '#dff2ff' : look.ogimo ? '#f1fae6' : '#eef1f2';
   ctx.fillRect(0, 0, w, h);
   ctx.fillStyle = 'rgba(120,130,140,0.18)';
   for (const y of [2.3, 2.05, 0.4, 0.2]) ctx.fillRect(0, Y(y), w, 1.5);
@@ -1708,6 +1924,33 @@ function drawTrainSide(ctx, w, h, look) {
       ctx.fillStyle = c;
       ctx.fillRect(...R(-CAR_L / 2, CAR_L / 2, 2.38 - (i + 1) * 0.025, 2.38 - i * 0.025));
     });
+  } else if (look.ogimo) {
+    // ロゴの緑のグラデーションの太い帯に、ともくんの家族と「おぎも号」
+    const band = ctx.createLinearGradient(0, 0, w, 0);
+    band.addColorStop(0, og.GREEN.a);
+    band.addColorStop(0.5, og.GREEN.b);
+    band.addColorStop(1, og.GREEN.c);
+    ctx.fillStyle = band;
+    ctx.fillRect(...R(-CAR_L / 2, CAR_L / 2, 0.3, 0.86));
+    ctx.fillStyle = og.GREEN.line;
+    ctx.fillRect(...R(-CAR_L / 2, CAR_L / 2, 0.86, 0.9));
+    ctx.fillRect(...R(-CAR_L / 2, CAR_L / 2, 0.26, 0.3));
+    for (const m of [-6.75, -3.5, 3.5, 6.75]) squeezed(m, 0.34, () => og.drawTomoFamily(ctx, 0, 0, 44));
+    for (const m of [-1.75, 1.75]) {
+      squeezed(m, 0.58, () => {
+        ctx.font = `900 40px ${FONT}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 7;
+        ctx.strokeStyle = og.GREEN.line;
+        ctx.strokeText('おぎも号', 0, 0);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText('おぎも号', 0, 0);
+      });
+    }
+    ctx.fillStyle = og.GREEN.b;
+    ctx.fillRect(...R(-CAR_L / 2, CAR_L / 2, 2.3, 2.38));
   } else {
     // 路線の帯: 色＋細線＋くも
     ctx.fillStyle = look.band;
@@ -1746,6 +1989,8 @@ function drawTrainSide(ctx, w, h, look) {
     for (let x = rx + 4; x < rx + rw - 16; x += 21) rr(ctx, x, ry + rh * 0.78, 18, rh * 0.2, 4, COL.line);
     // ホームドアより上に見えるのは窓なので、もくもくん号は窓から雲のお客さんがのぞく
     if (look.special) puff((x0 + x1) / 2, 1.36, 78);
+    // おぎも号は窓から ともくんがのぞく
+    if (look.ogimo) squeezed((x0 + x1) / 2, 0.95, () => og.drawTomo(ctx, 0, 0, rh * 0.36, rh * 0.62, { wave: 0.3 }));
   };
   for (const [a, b] of [[-4.3, -2.72], [-2.52, -0.94], [0.94, 2.52], [2.72, 4.3], [-7.35, -6.12], [6.12, 7.35]]) win(a, b);
   // 扉の向こうに見える車内
@@ -1769,7 +2014,7 @@ function drawTrainSide(ctx, w, h, look) {
     ctx.fillStyle = COL.exit;
     ctx.fillRect(rx, ry + rh - 7, rw, 7);
   }
-  if (!look.special) {
+  if (!look.special && !look.ogimo) {
     txt(ctx, `${ST.code} 1207`, X(6.75), Y(0.28), 15, '#39424a');
     txt(ctx, `${ST.code} 1207`, X(-6.75), Y(0.28), 15, '#39424a');
   }
@@ -1778,16 +2023,28 @@ function drawTrainSide(ctx, w, h, look) {
 function buildTrain(kit, R) {
   const { THREE } = kit;
   const train = new THREE.Group();
-  const side = kit.canvasTexture(1024, 256, (ctx, w, h) => drawTrainSide(ctx, w, h, TRAIN_LOOKS[0]));
+  const side = kit.canvasTexture(1024, 256, (ctx, w, h) => drawTrainSide(ctx, w, h, TRAIN_LOOKS[0], kit.ogimo));
   side.wrapS = THREE.ClampToEdgeWrapping;
   // 帯の色は電車ごとに塗り替えるので、駅の帯（R.lineMat）とは別の材質にする
   const bandMat = kit.mat(COL.line, { roughness: 0.5 });
   const pinMat = kit.mat(COL.pin);
+  const drawLed = (ctx, w, h, look) => {
+    ctx.fillStyle = '#050607';
+    ctx.fillRect(0, 0, w, h);
+    txt(ctx, look.kind ?? 'かくえき', 70, h / 2 + 2, 34, look.ogimo ? '#ffe14a' : COL.ledGreen, { maxW: 120 });
+    txt(ctx, look.dest ?? ST.dest, w / 2 + 60, h / 2 + 2, 44, look.ogimo ? COL.ledGreen : COL.led, { maxW: w - 160 });
+  };
+  const leds = [];
   const dress = (look) => {
-    drawTrainSide(side.image.getContext('2d'), side.image.width, side.image.height, look);
+    drawTrainSide(side.image.getContext('2d'), side.image.width, side.image.height, look, kit.ogimo);
     side.needsUpdate = true;
     bandMat.color.set(look.band);
     pinMat.color.set(look.pin);
+    for (const m of leds) {
+      const img = m.material.map.image;
+      drawLed(img.getContext('2d'), img.width, img.height, look);
+      m.material.map.needsUpdate = true;
+    }
   };
   // 車内の明かりが窓から漏れて見えるよう、同じ絵で少し光らせる
   const sideMat = new THREE.MeshStandardMaterial({ map: side, roughness: 0.45, metalness: 0.1, emissive: '#ffffff', emissiveMap: side, emissiveIntensity: 0.42 });
@@ -1806,12 +2063,8 @@ function buildTrain(kit, R) {
     g.add(kit.box(0.02, 0.5, TRAIN_W, bandMat, 0.09, 0.62, 0));
     g.add(kit.box(0.022, 0.05, TRAIN_W, pinMat, 0.09, 0.9, 0));
     g.add(kit.box(0.3, 0.5, 1.2, dark, 0.1, -0.35, 0));
-    const led = board(kit, 1.5, 0.26, 384, (ctx, w, h) => {
-      ctx.fillStyle = '#050607';
-      ctx.fillRect(0, 0, w, h);
-      txt(ctx, 'かくえき', 70, h / 2 + 2, 34, COL.ledGreen);
-      txt(ctx, ST.dest, w / 2 + 60, h / 2 + 2, 44, COL.led, { maxW: w - 160 });
-    }, { lit: true });
+    const led = board(kit, 1.5, 0.26, 384, (ctx, w, h) => drawLed(ctx, w, h, TRAIN_LOOKS[0]), { lit: true });
+    leds.push(led);
     g.add(at(led, 0.102, 2.1, 0, Math.PI / 2));
     for (const s of [-1, 1]) {
       const lamp = new THREE.Mesh(new THREE.CircleGeometry(0.1, 20), R.glow(lead ? '#fffbe0' : '#ff3b30'));
@@ -1858,8 +2111,14 @@ function buildTrain(kit, R) {
   driver.group.rotation.y = Math.PI;
   driver.group.visible = false;
   train.add(driver.group);
+  // おぎも号の運転士は ともくん
+  const tomo = kit.ogimo.tomoFigure(0.62);
+  tomo.position.set(0, 0, zNear - 0.3);
+  tomo.rotation.y = Math.PI;
+  tomo.visible = false;
+  train.add(tomo);
   train.position.z = TRAIN_Z;
-  return { train, leaves, dress, driver };
+  return { train, leaves, dress, driver, tomo };
 }
 
 function platform(kit, R, scene, f, anim) {
@@ -1889,6 +2148,7 @@ function platform(kit, R, scene, f, anim) {
   g.add(at(poster(kit, R, 0.8, 1.1, 'hills', [['エレベーターの', 0.62, 40], ['おやくそく', 0.74, 44], ['おさない・はしらない', 0.9, 28]], COL.lineDark), 2.15, 1.5, 0.07));
   g.add(at(bench(kit, R, 3), -4.6, 0, 0.36));
   g.add(at(vending(kit, R), 4.3, 0, 0.42));
+  g.add(at(ogimoVending(kit), 5.36, 0, 0.42));
   g.add(at(bench(kit, R, 3, '#f0a53a'), 7.2, 0, 0.36));
   g.add(at(poster(kit, R, 1.6, 1.1, 'sea', [['あおぞら線で', 0.2, 50], ['うみへ いこう', 0.38, 58]], '#0d5f8a'), -8.2, 1.55, 0.07));
   g.add(at(poster(kit, R, 1.6, 1.1, 'stars', [['ほしのみさき', 0.74, 50], ['プラネタリウム', 0.9, 44]], '#4a2f8a'), 10.4, 1.55, 0.07));
@@ -2028,9 +2288,27 @@ function platform(kit, R, scene, f, anim) {
   });
   g.add(at(out, 6.2, 2.62, 3.2, Math.PI));
 
-  const { train, leaves, dress, driver } = buildTrain(kit, R);
+  const { train, leaves, dress, driver, tomo } = buildTrain(kit, R);
   train.visible = false;
   g.add(train);
+  let look = TRAIN_LOOKS[0];
+
+  // ホームで電車を待つオカン。電車が着いて扉が開くと（エレベーターの扉が開いたときも）両手を上げて「やったー!!」
+  const okan = okanBoard(kit, 1.15);
+  g.add(at(okan.group, -1.35, 0, 4.15, Math.PI));
+  // ともくん さがし: かごの中からはホームドアのわき・発車標の上、乗り場からは駅名標の上・ポスターの下
+  const seek = tomoSeek(kit, f, {
+    car: [
+      { x: 1.74, y: 0, z: 4.7, ry: Math.PI, h: 0.6 },
+      { x: -0.75, y: 2.84, z: 3.6, ry: Math.PI, h: 0.38 },
+      { x: 0.85, y: 2.84, z: 3.6, ry: Math.PI, h: 0.38 },
+    ],
+    hall: [
+      { x: -2.45, y: 2.12, z: 0.058, h: 0.42 },
+      { x: 2.05, y: 0, z: 0.32, h: 0.6 },
+    ],
+  }, 7);
+  g.add(seek.group);
 
   const sh = shuttle({ from: 58, arrMs: 4600, accel: 1.7, gone: 78 });
   const fy = floorY(scene, f.n);
@@ -2058,14 +2336,30 @@ function platform(kit, R, scene, f, anim) {
     if (was === 'away' && sh.mode === 'arriving') {
       // 乗っている間の s.visit は出発した階の回数なので、この階のぶんは前に来たときの数から数える
       const v = here ? s.visit : lastVisit + 1;
-      dress(byLift && v % 5 === 0 ? TRAIN_SPECIAL : TRAIN_LOOKS[(v - 1 + (byLift ? 0 : sh.runs + 1)) % TRAIN_LOOKS.length]);
+      // 5回に1回ずつ、もくもくん号（5, 10, …回め）と おぎも号（3, 8, …回め）
+      look = byLift && v % 5 === 0 ? TRAIN_SPECIAL
+        : byLift && v % 5 === 3 ? TRAIN_OGIMO
+          : TRAIN_LOOKS[(v - 1 + (byLift ? 0 : sh.runs + 1)) % TRAIN_LOOKS.length];
+      dress(look);
     }
+    if (was === 'opening' && sh.mode === 'dwell' && look.ogimo && here) s.sfx?.reward('marimba');
     if (was === 'dwell' && sh.mode === 'closing' && (here || s.inCar)) s.sfx?.melody(DEPART_NOTES, { gap: 0.24, dur: 0.7, peak: 0.03 });
-    driver.group.visible = sh.door > 0.03;
+    const out = sh.door > 0.03;
+    const hopY = 0.08 * Math.abs(Math.sin(blinkT / 230));
+    driver.group.visible = out && !look.ogimo;
+    tomo.visible = out && !!look.ogimo;
     if (driver.group.visible) {
       driver.group.scale.setScalar(1.4 * smooth(sh.door * 1.6));
-      driver.pose(0.08 * Math.abs(Math.sin(blinkT / 230)), 0, sh.mode === 'closing' ? 0 : 1, blinkT);
+      driver.pose(hopY, 0, sh.mode === 'closing' ? 0 : 1, blinkT);
     }
+    if (tomo.visible) {
+      tomo.scale.setScalar(1.4 * smooth(sh.door * 1.6));
+      tomo.position.y = hopY;
+    }
+    const liftOpen = here && s.openMs > 300 && s.openMs < 3200;
+    const trainIn = sh.mode === 'arriving' || sh.mode === 'opening' || sh.mode === 'dwell';
+    okan.update(dt, liftOpen || trainIn ? 1 : 0);
+    seek.update(dt, s);
     train.visible = sh.mode !== 'away';
     train.position.x = sh.x;
     for (const l of leaves) l.position.x = l.userData.closed + (l.userData.open - l.userData.closed) * sh.door;
@@ -2074,7 +2368,7 @@ function platform(kit, R, scene, f, anim) {
     const blink = Math.floor(blinkT / 450) % 2 === 0;
     const moving = sh.mode === 'opening' || sh.mode === 'closing';
     psdLamp.color.set(moving && blink ? '#ffb020' : sh.mode === 'dwell' || moving ? '#ff8a1f' : '#3ddc6a');
-    dep.show(sh.mode === 'away' ? (coming ? 'approach' : 'idle') : sh.mode === 'arriving' ? 'approach' : sh.mode, blink);
+    dep.show(sh.mode === 'away' ? (coming ? 'approach' : 'idle') : sh.mode === 'arriving' ? 'approach' : sh.mode, blink, !!look.ogimo && sh.mode !== 'away');
     clock.update();
   };
   return g;
@@ -2192,7 +2486,7 @@ function concourse(kit, R, scene, f, anim) {
   }, { lit: true });
   g.add(kit.boxBetween(-2.76, -1.38, 1.0, 2.03, 0.05, 0.066, R.steelDark));
   g.add(at(area, -2.07, 1.515, 0.068));
-  g.add(at(poster(kit, R, 0.8, 1.1, 'sea', [['なつやすみは', 0.2, 40], ['あおぞら線で', 0.36, 44]], '#0d5f8a'), 2.15, 1.5, 0.07));
+  g.add(at(poster(kit, R, 0.8, 1.1, 'invent', [['おぎもてっく', 0.08, 42], ['はつめいてん', 0.2, 56], ['つくって あそぼう!', 0.8, 32]], kit.ogimo.GREEN.deep), 2.15, 1.5, 0.07));
 
   // 自動改札機。まん中の右が幅の広い通路（車いす・ベビーカー）
   const bodies = [];
@@ -2347,10 +2641,11 @@ function concourse(kit, R, scene, f, anim) {
   stampG.add(desk);
   desk.add(kit.box(0.56, 0.5, 0.04, wood, 0, 0, -0.02));
   desk.add(at(kit.plane(0.36, 0.36, kit.mat('#fffdf4', { roughness: 0.8 })), 0, 0, 0.002));
-  // 押す絵は 電車・バス・くも・ほし の4つ。1枚にまとめて描き、来た回数でずらして見せる
-  const inkTex = paint(kit, 512, 128, (ctx) => {
+  // 押す絵は 電車・バス・くも・ほし の4つと、3回に1回の「あたり」の ともくん。1枚にまとめて描き、来た回数でずらして見せる
+  const STAMP_TOMO = 4;
+  const inkTex = paint(kit, 640, 128, (ctx) => {
     const red = '#d6332a';
-    for (let k = 0; k < 4; k++) {
+    for (let k = 0; k < 5; k++) {
       ctx.save();
       ctx.translate(k * 128, 0);
       ctx.fillStyle = '#fffdf4';
@@ -2397,6 +2692,35 @@ function concourse(kit, R, scene, f, anim) {
         ctx.beginPath();
         ctx.arc(64, 68, 8, 0.15 * Math.PI, 0.85 * Math.PI);
         ctx.stroke();
+      } else if (k === STAMP_TOMO) {
+        // ともくん（まるい頭の縦長）と「あたり」
+        ctx.beginPath();
+        ctx.moveTo(46, 88);
+        ctx.lineTo(46, 46);
+        ctx.arc(64, 46, 18, Math.PI, 0);
+        ctx.lineTo(82, 88);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#fffdf4';
+        for (const x of [57, 71]) { ctx.beginPath(); ctx.ellipse(x, 47, 2.6, 3.8, 0, 0, 7); ctx.fill(); }
+        ctx.strokeStyle = '#fffdf4';
+        ctx.lineWidth = 3;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(64, 51, 7, 0.15 * Math.PI, 0.85 * Math.PI);
+        ctx.stroke();
+        txt(ctx, 'あたり', 64, 101, 17, red);
+        ctx.fillStyle = red;
+        for (const [x, y] of [[30, 40], [98, 40], [26, 70], [102, 70]]) {
+          ctx.beginPath();
+          for (let i = 0; i < 8; i++) {
+            const a = -Math.PI / 2 + (i * Math.PI) / 4;
+            const r = i % 2 ? 2.5 : 7;
+            ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+          }
+          ctx.closePath();
+          ctx.fill();
+        }
       } else {
         ctx.beginPath();
         for (let i = 0; i < 10; i++) {
@@ -2417,7 +2741,8 @@ function concourse(kit, R, scene, f, anim) {
       ctx.restore();
     }
   });
-  inkTex.repeat.x = 0.25;
+  inkTex.repeat.x = 0.2;
+  let lucky = false;
   const inkMat = new THREE.MeshBasicMaterial({ map: inkTex, toneMapped: false });
   const ink = at(kit.plane(0.34, 0.34, inkMat), 0, 0, 0.004);
   ink.visible = false;
@@ -2503,6 +2828,20 @@ function concourse(kit, R, scene, f, anim) {
   g.add(wallX(kit, 10.4, DEPTH + 2.5, -3, 0, 3.7, kit.mat('#e9efef'), 0, 0, -1));
   g.add(kit.boxBetween(0.1, 1.7, -3, 0.9, 10.4, DEPTH + 2.5, kit.mat('#f1f1ec')));
 
+  // ともくん さがし: かごの中からはスタンプ台のわき・改札機の上、乗り場からは案内図の上・ポスターの下
+  const seek = tomoSeek(kit, f, {
+    car: [
+      { x: -1.8, y: 0, z: 5.0, ry: Math.PI, h: 0.6 },
+      { x: xs[1], y: 0.8, z: GATE_Z, ry: Math.PI, h: 0.5 },
+      { x: xs[6], y: 0.8, z: GATE_Z, ry: Math.PI, h: 0.5 },
+    ],
+    hall: [
+      { x: -2.45, y: 1.92, z: 0.058, h: 0.42 },
+      { x: 2.05, y: 0, z: 0.32, h: 0.6 },
+    ],
+  }, 13);
+  g.add(seek.group);
+
   const kid = mokumo(kit, R);
   kid.group.scale.setScalar(1.35);
   kid.group.rotation.y = Math.PI;
@@ -2525,6 +2864,7 @@ function concourse(kit, R, scene, f, anim) {
     stepTex.offset.y = (t / 1000) * 0.9;
     padMat.color.setHSL(0.57, 1, 0.55 + 0.12 * Math.sin(t / 420));
     dep.show('idle', true);
+    seek.update(dt, s);
 
     const here = s.floor === f.n;
     if (here && s.phase === 'arriving') seq = Math.max(0, s.openMs);
@@ -2532,7 +2872,9 @@ function concourse(kit, R, scene, f, anim) {
     else seq = Infinity;
     if (seq < 200) {
       fired = 0;
-      inkTex.offset.x = ((s.visit - 1) % 4) * 0.25;
+      // 3, 6, 9…回めは あたり。ほかの回は 4つの絵を順に
+      lucky = s.visit % 3 === 0;
+      inkTex.offset.x = (lucky ? STAMP_TOMO : (s.visit - 1 - Math.floor(s.visit / 3)) % 4) * 0.2;
     }
     const playing = seq < 20000;
     const T = playing ? seq / 1000 : 20;
@@ -2575,7 +2917,8 @@ function concourse(kit, R, scene, f, anim) {
     once(4, 2.13, () => {
       inked = true;
       s.sfx?.step('carpet', 1, -0.3);
-      s.sfx?.melody([1318.5, 1760], { gap: 0.09, dur: 0.3, peak: 0.025, delay: 0.12 });
+      if (lucky) s.sfx?.reward('sparkle');
+      else s.sfx?.melody([1318.5, 1760], { gap: 0.09, dur: 0.3, peak: 0.025, delay: 0.12 });
     });
     const shown = playing ? T >= 2.13 : inked;
     ink.visible = shown;
@@ -2883,6 +3226,20 @@ function exit(kit, R, scene, f, anim) {
   bow.visible = false;
   g.add(bow);
 
+  // ともくん さがし: かごの中からは駅の名前の柱のかげ・柱の上・バス停の標識のわき、乗り場からは両わきのガラスの向こう
+  const seek = tomoSeek(kit, f, {
+    car: [
+      { x: -1.48, y: 0, z: 8.78, ry: Math.PI, h: 0.7 },
+      { x: -2.0, y: 3.25, z: 8.6, ry: Math.PI, h: 0.6 },
+      { x: 2.5, y: 0, z: 10.55, ry: Math.PI, h: 0.7 },
+    ],
+    hall: [
+      { x: -2.4, y: 0, z: -0.5, h: 0.6 },
+      { x: 2.4, y: 0, z: -0.5, h: 0.6 },
+    ],
+  }, 29);
+  g.add(seek.group);
+
   const birds = pigeons(kit, [[-0.55, 4.5, 0.4], [0.3, 5.3, 2.6], [-1.2, 5.7, -1.2], [0.75, 6.4, 3.6], [-0.2, 6.9, 1.5]]);
   for (const b of birds) g.add(b.g);
 
@@ -2921,6 +3278,7 @@ function exit(kit, R, scene, f, anim) {
     }
     t += dt;
     skyTex.offset.x += dt * 0.0000035;
+    seek.update(dt, s);
     const here = s.floor === f.n;
     if (here) lastVisit = s.visit;
     const coming = here && s.phase === 'arriving';

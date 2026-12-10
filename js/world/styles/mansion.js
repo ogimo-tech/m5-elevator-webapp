@@ -8,6 +8,7 @@ const HEAD_H = 0.38; // 扉の上の幕板（表示器が入る）
 const WIN = { w: 0.1, y0: 0.9, y1: 1.74 }; // 扉の防犯窓
 const TILE_H = 3; // 昇降路の壁1枚の高さ。床の下 0.45 m から上 2.55 m までを受け持つ
 const TILE_DROP = 0.45;
+const TOMO_ROOM = { floor: 5 }; // ともくん の家（この階の 01 号室）
 
 // いま表示中の world の部品への参照。実体は world の root 以下にあり、world.dispose で解放される
 // （tick と buildScenery には world が渡らないので、ここで覚えておく）
@@ -778,6 +779,8 @@ export function buildCar(kit, scene, maker) {
     }
   }, { px: 128 });
   panel.add(put(grille, 0.055, bellY - 0.008, pz));
+  // 銘板。操作盤より下の壁は、かごの中の目の高さからは画面の外になるので、盤のいちばん下に貼る
+  panel.add(put(kit.ogimo.nameplate(0.24), 0, -panelH / 2 + 0.055, pz));
 
   // 扉の反対側の壁に、階の案内と定員の札
   const rowsDir = directoryRows(scene);
@@ -905,6 +908,144 @@ function roundTable(kit, x, z, r = 0.42, h = 0.4, top = '#6d533c') {
   g.add(put(cyl(kit, 0.03, h, kit.mat('#2d2a28', { metalness: 0.4 }), 8), 0, h / 2, 0));
   g.add(put(cyl(kit, r * 0.6, 0.02, kit.mat('#2d2a28', { metalness: 0.4 }), 20), 0, 0.01, 0));
   g.position.set(x, 0, z);
+  return g;
+}
+
+// ───── おぎもてっく の遊び心 ─────
+
+// ともくん さがし。hideAndSeek は候補から毎回でたらめに選ぶので、同じ所が続くことがある。
+// 1つだけの候補を渡しておき、扉が開く直前に前回と違う場所へ入れかえる
+function tomoHide(kit, g, spots, seed) {
+  const cur = [spots[0]];
+  const hs = kit.ogimo.hideAndSeek(cur, { seed });
+  g.add(hs.group);
+  const rnd = kit.seededRandom(seed);
+  let last = -1;
+  let wasOpen = false;
+  return (dt, doorF) => {
+    const open = doorF > 0.5;
+    if (open && !wasOpen) {
+      let i = Math.floor(rnd() * spots.length);
+      if (spots.length > 1 && i === last) i = (i + 1 + Math.floor(rnd() * (spots.length - 1))) % spots.length;
+      last = i;
+      cur[0] = spots[i];
+    }
+    wasOpen = open;
+    hs.update(dt, doorF);
+  };
+}
+
+// ともくんの顔だけのマーク（まるい頭）。(x, y) が中心、s が大きさ
+function drawTomoFace(kit, ctx, x, y, s) {
+  kit.ogimo.drawTomo(ctx, x, y + s * 0.62, s, s * 1.15);
+}
+
+// 掲示板に貼る「おぎもてっく たいけんかい」のお知らせ
+function drawOgimoNotice(kit, ctx, x, y, pw, ph) {
+  const G = kit.ogimo.GREEN;
+  ctx.fillStyle = 'rgba(0,0,0,0.15)';
+  ctx.fillRect(x + 2, y + 3, pw, ph);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(x, y, pw, ph);
+  ctx.fillStyle = G.deep;
+  ctx.fillRect(x, y, pw, 20);
+  drawText(ctx, 'おぎもてっく', x + pw / 2, y + 11, 11, '#ffffff', { maxW: pw - 6 });
+  drawText(ctx, 'たいけんかい', x + pw / 2, y + 32, 13, G.deep, { maxW: pw - 6 });
+  kit.ogimo.drawTomoFamily(ctx, x + pw / 2, y + 76, 34);
+  drawText(ctx, 'あそびに きてね', x + pw / 2, y + 88, 9, '#333', { maxW: pw - 6 });
+  ctx.fillStyle = 'rgba(60,60,60,0.45)';
+  ctx.fillRect(x + 10, y + 97, pw - 20, 2);
+  ctx.fillStyle = '#d2413b';
+  ctx.beginPath();
+  ctx.arc(x + pw / 2, y + 5, 3.5, 0, PI * 2);
+  ctx.fill();
+}
+
+// 緑の配達車「おぎも号」。前が +x、絵のある側面が -z と +z
+function ogimoVan(kit) {
+  const { THREE } = kit;
+  const G = kit.ogimo.GREEN;
+  const g = new THREE.Group();
+  const hw = 0.85;
+  const paint = kit.mat('#4fcf62', { roughness: 0.35, metalness: 0.2 });
+  const glass = kit.mat('#27333c', { roughness: 0.12, metalness: 0.4 });
+  const dark = kit.mat('#1f2226', { roughness: 0.8 });
+  // 駐車場の天井のダクト（下端 1.97 m）にあたらない高さにする
+  g.add(kit.boxBetween(-2.05, 0.6, 0.5, 1.88, -hw, hw, paint));
+  g.add(kit.boxBetween(0.6, 2.05, 0.5, 1.1, -hw + 0.03, hw - 0.03, paint));
+  g.add(kit.boxBetween(0.62, 1.55, 1.1, 1.66, -hw + 0.08, hw - 0.08, glass));
+  g.add(kit.boxBetween(0.6, 1.5, 1.66, 1.72, -hw + 0.05, hw - 0.05, paint));
+  for (const s of [-1, 1]) {
+    g.add(kit.boxBetween(1.0, 1.06, 1.1, 1.66, s * (hw - 0.09) - 0.01, s * (hw - 0.09) + 0.01, paint));
+    g.add(kit.box(0.04, 0.12, 0.3, glowMat(kit, '#fff6cf'), 2.06, 0.9, s * (hw - 0.25)));
+    g.add(kit.box(0.04, 0.16, 0.14, new THREE.MeshBasicMaterial({ color: '#c8281f' }), -2.06, 0.8, s * (hw - 0.12)));
+    for (const wx of [-1.35, 1.4]) {
+      const wheel = cyl(kit, 0.33, 0.24, dark, 18);
+      wheel.rotation.x = PI / 2;
+      g.add(put(wheel, wx, 0.33, s * (hw - 0.1)));
+      const hub = cyl(kit, 0.16, 0.01, kit.mat('#c9ccd0', { metalness: 0.6, roughness: 0.3 }), 14);
+      hub.rotation.x = PI / 2;
+      g.add(put(hub, wx, 0.33, s * (hw + 0.025)));
+    }
+  }
+  g.add(kit.box(0.1, 0.16, hw * 2 + 0.04, dark, 2.08, 0.58, 0));
+  g.add(kit.box(0.1, 0.16, hw * 2 + 0.04, dark, -2.08, 0.58, 0));
+  const decal = plate(kit, 2.5, 1.2, (ctx, w, h) => {
+    const bg = ctx.createLinearGradient(0, 0, w, h);
+    bg.addColorStop(0, G.a);
+    bg.addColorStop(0.55, G.b);
+    bg.addColorStop(1, G.c);
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    roundRect(ctx, w * 0.3, h * 0.14, w * 0.66, h * 0.72, 26);
+    ctx.fill();
+    kit.ogimo.drawTomo(ctx, w * 0.15, h * 0.9, w * 0.14, h * 0.72, { wave: 0.3 });
+    ctx.lineJoin = 'round';
+    ctx.font = `900 ${h * 0.24}px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = h * 0.04;
+    ctx.strokeStyle = G.line;
+    ctx.strokeText('おぎもてっく', w * 0.63, h * 0.4, w * 0.6);
+    ctx.fillStyle = G.b;
+    ctx.fillText('おぎもてっく', w * 0.63, h * 0.4, w * 0.6);
+    drawText(ctx, 'おぎも号', w * 0.63, h * 0.68, h * 0.16, G.deep, { maxW: w * 0.6 });
+  }, { px: 512 });
+  g.add(turned(decal, 'nz', -0.72, 1.2, -hw - 0.004));
+  g.add(turned(new THREE.Mesh(decal.geometry, decal.material), 'pz', -0.72, 1.2, hw + 0.004));
+  g.userData.ogimo = 'van';
+  return g;
+}
+
+// 歩くと光るくつ。くつ底がゆっくり色を変えて光る。つま先が +x
+function glowShoes(kit) {
+  const { THREE } = kit;
+  const g = new THREE.Group();
+  const sole = new THREE.MeshBasicMaterial({ color: '#36e07c', toneMapped: false });
+  const upper = kit.mat('#f7f7f2', { roughness: 0.6 });
+  const strap = kit.mat('#5fcf4a', { roughness: 0.5 });
+  for (const dz of [-0.05, 0.05]) {
+    const s = new THREE.Group();
+    s.add(kit.box(0.17, 0.022, 0.068, sole, 0, 0.011, 0));
+    s.add(kit.box(0.1, 0.055, 0.062, upper, -0.03, 0.05, 0));
+    const toe = ball(kit, 0.034, upper, 10);
+    toe.scale.set(1.35, 0.8, 0.92);
+    s.add(put(toe, 0.04, 0.033, 0));
+    s.add(kit.box(0.022, 0.06, 0.066, strap, 0.012, 0.05, 0));
+    s.position.z = dz;
+    s.rotation.y = dz * 1.2;
+    g.add(s);
+  }
+  const halo = turned(new THREE.Mesh(new THREE.CircleGeometry(0.19, 20), new THREE.MeshBasicMaterial({
+    color: '#36e07c', transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+  })), 'up', 0, 0.004, 0);
+  g.add(halo);
+  g.userData.tick = (t) => {
+    sole.color.setHSL((t * 0.04) % 1, 0.9, 0.55 + 0.08 * Math.sin(t * 1.6));
+    halo.material.color.copy(sole.color);
+    halo.material.opacity = 0.2 + 0.15 * (0.5 + 0.5 * Math.sin(t * 1.6));
+  };
   return g;
 }
 
@@ -1228,6 +1369,16 @@ function parking(kit, floor, scene) {
   g.add(ext);
   for (const s of [-1, 1]) g.add(kit.box(0.09, 0.9, 0.05, hazardMat, s * (ox + 0.08), 0.45, 0.08));
 
+  // 荷物を下ろしている おぎも号（通路の右、出口へ向かう向き）
+  const van = ogimoVan(kit);
+  van.position.set(3.3, 0, 8.2);
+  g.add(van);
+  g.userData.hideSpots = [
+    { x: 2.05, y: 0, z: 0.3, h: 0.4 }, // 消火器のよこ
+    { x: 1.05, y: 0, z: 8.7, ry: PI, h: 0.5 }, // おぎも号のうしろ
+    { x: 1.0, y: 0, z: 11.0, ry: PI, h: 0.55 }, // 青い車のかげ
+  ];
+
   g.userData.tick = (dt) => {
     spinner.rotation.y += dt * 0.0055;
   };
@@ -1472,6 +1623,21 @@ function lobby(kit, floor, scene) {
     ctx.fillStyle = '#5fd0a0';
     ctx.fillRect(w * 0.59, h * 0.42, w * 0.32, h * 0.08);
     drawText(ctx, '宅配ボックス', w * 0.25, h * 0.045, h * 0.045, '#444');
+    // 扉の開いた1つに、緑の「おぎも びん」の箱
+    const bx = 4;
+    const by = 0.56 * h + 4;
+    const bw = w * 0.5 - 8;
+    const bh = 0.22 * h - 8;
+    ctx.fillStyle = '#3a3d40';
+    ctx.fillRect(bx, by, bw, bh);
+    const G = kit.ogimo.GREEN;
+    ctx.fillStyle = '#4fcf62';
+    ctx.fillRect(bx + bw * 0.1, by + bh * 0.18, bw * 0.8, bh * 0.82);
+    ctx.fillStyle = '#3cb050';
+    ctx.fillRect(bx + bw * 0.1, by + bh * 0.18, bw * 0.8, bh * 0.1);
+    drawTomoFace(kit, ctx, bx + bw * 0.3, by + bh * 0.58, bh * 0.4);
+    drawText(ctx, 'おぎも', bx + bw * 0.64, by + bh * 0.48, bh * 0.22, G.line, { maxW: bw * 0.34 });
+    drawText(ctx, 'びん', bx + bw * 0.64, by + bh * 0.76, bh * 0.22, G.line, { maxW: bw * 0.34 });
   }, { px: 512 });
   g.add(turned(locker, 'nx', W / 2 - 0.26, 0.96, 6.6));
   g.add(kit.box(0.5, 1.92, 1.62, kit.mat('#d9d6cf'), W / 2 - 0.26 + 0.255, 0.96, 6.6));
@@ -1537,7 +1703,11 @@ function lobby(kit, floor, scene) {
   clock.position.set(-2.1, 1.82, 0.058);
   g.add(clock);
 
-  const board = plate(kit, 0.95, 0.68, (ctx, w, h) => {
+  // お知らせの字が読めるよう、絵は倍の細かさで描く（座標は 256 幅のまま）
+  const board = plate(kit, 0.95, 0.68, (ctx, cw, ch) => {
+    ctx.scale(2, 2);
+    const w = cw / 2;
+    const h = ch / 2;
     ctx.fillStyle = '#8a6a4a';
     ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = '#c9a877';
@@ -1545,7 +1715,8 @@ function lobby(kit, floor, scene) {
     const rnd = kit.seededRandom(61);
     speckle(ctx, rnd, w, h, 500, ['rgba(120,90,50,0.15)'], 2);
     drawText(ctx, 'おしらせ', w / 2, 30, 22, '#4a3520');
-    const papers = [[22, 50, 88, 108, '#ffffff'], [120, 48, 64, 64, '#ffe38a'], [194, 52, 44, 60, '#bfe3ff'], [118, 122, 60, 44, '#ffc4d0'], [190, 120, 48, 44, '#c9efc0']];
+    drawOgimoNotice(kit, ctx, 22, 50, 88, 108);
+    const papers = [[120, 48, 64, 64, '#ffe38a'], [194, 52, 44, 60, '#bfe3ff'], [118, 122, 60, 44, '#ffc4d0'], [190, 120, 48, 44, '#c9efc0']];
     for (const [x, y, pw, ph, c] of papers) {
       ctx.fillStyle = 'rgba(0,0,0,0.15)';
       ctx.fillRect(x + 2, y + 3, pw, ph);
@@ -1569,7 +1740,7 @@ function lobby(kit, floor, scene) {
     ctx.beginPath();
     ctx.arc(152, 80, 6, 0, PI * 2);
     ctx.fill();
-  });
+  }, { px: 512 });
   g.add(turned(board, 'pz', 1.92, 1.5, 0.056));
   for (const x of [-2.75, 2.75]) {
     g.add(kit.box(0.1, 0.34, 0.07, glowMat(kit, '#ffe7b5'), x, 1.85, 0.09));
@@ -1577,6 +1748,13 @@ function lobby(kit, floor, scene) {
     g.add(kit.box(0.13, 0.03, 0.09, kit.mat('#b08d57', { metalness: 0.6, roughness: 0.3 }), x, 2.04, 0.095));
   }
   g.add(kit.box(W, 0.1, 0.012, kit.mat('#5d4a3c'), 0, 0.05, 0.058));
+
+  g.userData.hideSpots = [
+    { x: -0.7, y: 0, z: 0.2, h: 0.32 }, // エレベーターのわき
+    { x: 2.22, y: 1.84, z: 0.09, h: 0.26 }, // 掲示板の上
+    { x: 1.35, y: 0.5, z: 7.2, ry: PI, h: 0.5 }, // ソファのせもたれの うしろ
+    { x: -2.7, y: 0, z: 14.0, ry: PI, h: 0.6 }, // 外の庭の木のかげ
+  ];
 
   let open = 0;
   let hold = 0;
@@ -1842,7 +2020,16 @@ function corridor(kit, floor, scene) {
       g.add(turned(kit.box(0.03, 0.2, 0.05, brass), dir, inX(0.055), 1.02, z + s * 0.34));
       g.add(turned(kit.box(0.14, 0.025, 0.03, brass), dir, inX(0.085), 1.0, z + s * 0.29));
       const no = `${prefix}${String(i * 2 + (s < 0 ? 1 : 2)).padStart(2, '0')}`;
-      const np = plate(kit, 0.3, 0.13, (ctx, w, h) => {
+      const tomoRoom = n === TOMO_ROOM.floor && i === 0 && s < 0;
+      const np = tomoRoom ? plate(kit, 0.3, 0.13, (ctx, w, h) => {
+        ctx.fillStyle = kit.ogimo.GREEN.pale;
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = kit.ogimo.GREEN.deep;
+        ctx.lineWidth = 6;
+        ctx.strokeRect(4, 4, w - 8, h - 8);
+        drawTomoFace(kit, ctx, w * 0.24, h * 0.5, h * 0.62);
+        drawText(ctx, no, w * 0.64, h / 2 + 3, h * 0.6, kit.ogimo.GREEN.deep);
+      }, { px: 256 }) : plate(kit, 0.3, 0.13, (ctx, w, h) => {
         ctx.fillStyle = '#2b2f36';
         ctx.fillRect(0, 0, w, h);
         ctx.strokeStyle = '#c9a25a';
@@ -1935,7 +2122,25 @@ function corridor(kit, floor, scene) {
     robot.userData.led = led;
     g.add(robot);
   }
+
+  // ともくん の家の玄関に、光るくつ
+  let shoes = null;
+  if (n === TOMO_ROOM.floor) {
+    shoes = glowShoes(kit);
+    shoes.position.set(-CW / 2 + 0.25, 0, Z1 + 1.95);
+    g.add(shoes);
+  }
+  if (n % 2 === 1) {
+    g.userData.hideSpots = [
+      { x: 1.85, y: 0, z: 0.18, h: 0.55 }, // ベンチのうしろ
+      { x: -1.1, y: 0.88, z: 0.09, h: 0.3 }, // こしいたの上
+      { x: 0.9, y: 0, z: Z1 + 2.95, ry: PI, h: 0.45 }, // 廊下の玄関のかげ
+      { x: -0.45, y: 0, z: Z1 + CL - 0.5, ry: PI, h: 0.55 }, // つきあたりの窓の下
+    ];
+  }
+
   g.userData.tick = (dt, state, t) => {
+    shoes?.userData.tick(t);
     if (!robot) return;
     // 廊下をゆっくり行ったり来たりする
     const u = (t * 0.045) % 2;
@@ -2306,9 +2511,27 @@ function lounge(kit, floor, scene) {
   g.add(kit.box(0.9, 0.66, 0.02, brass, 1.95, 1.62, 0.056));
   for (const x of [-2.8, 2.8]) g.add(kit.box(0.09, 0.4, 0.06, glowMat(kit, '#ffe7b5'), x, 1.9, 0.09));
 
+  // てっぺんに着いて扉が開くと、片手を上げて手をふり「やったー!!」と喜ぶオカン。かごの中から扉ごしに見える所に立つ
+  const okan = kit.ogimo.okanStandee(1.3);
+  okan.rotation.y = PI;
+  okan.position.set(-0.6, 0, 6.0);
+  g.add(okan);
+  let arms = 0;
+  okan.userData.setArms(arms);
+  g.userData.hideSpots = [
+    { x: 1.7, y: 1.95, z: 0.08, h: 0.28 }, // 絵のがくの上
+    { x: 2.0, y: 0, z: 5.75, ry: PI, h: 1.0 }, // ソファのうしろ
+    { x: 0.75, y: 0, z: 8.9, ry: PI, h: 0.5 }, // 望遠鏡のよこ
+  ];
+
   let prev = '';
   g.userData.tick = (dt, state, t) => {
     const s = dt / 1000;
+    arms += ((state.doorF > 0.3 ? 1 : 0) - arms) * Math.min(1, dt * 0.006);
+    // 手を上げきったら 0.8〜1 のあいだを行き来させて手をふる
+    okan.userData.setArms(arms > 0.8 ? Math.min(arms, 0.9 + 0.1 * Math.sin(t * 9)) : arms);
+    const hop = state.openMs >= 0 && state.openMs < 3000 ? 1 - state.openMs / 3000 : 0;
+    okan.position.y = Math.abs(Math.sin(t * 7)) * 0.06 * hop;
     for (const c of clouds) {
       c.position.x -= c.userData.v * s; // +z を向いた人から見て左から右へ
       if (c.position.x < -52) c.position.x += 104;
@@ -2350,10 +2573,23 @@ function lounge(kit, floor, scene) {
 
 const SCENERY = { parking, lobby, corridor, lounge };
 
+// 光景は来るたびに作り直すので、来た回数で ともくん の出る順を変える
+let hideRound = 0;
+
 export function buildScenery(kit, floor, scene) {
   sharedTex(kit);
   const make = SCENERY[floor.scenery?.type] ?? lobby;
   const g = make(kit, floor, scene);
+  const spots = g.userData.hideSpots;
+  if (spots?.length) {
+    // hideAndSeek の乱数は種が正でないと壊れる（B1 は n = -1）
+    const seek = tomoHide(kit, g, spots, (floor.n + 10) * 31 + (hideRound++) * 7 + 5);
+    const inner = g.userData.tick;
+    g.userData.tick = (dt, state, t) => {
+      inner?.(dt, state, t);
+      seek(dt, state.doorF);
+    };
+  }
   live.scenery = g;
   return g;
 }

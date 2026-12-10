@@ -10,11 +10,13 @@ import { PanelLink, bleSupported } from './ble.js';
 import { FakePanel } from './fakePanel.js';
 import { handshake, keepReconnecting } from './linkSession.js';
 import { actionForKey } from './keys.js';
+import { Indicator } from './world/indicator.js';
+import { drawOgimoLogo, drawTomo, drawTomoFamily, drawOkan } from './world/ogimo.js';
 import { SCENES, sceneById } from '../scenes/index.js';
 import { MAKERS, makerFor } from '../makers/index.js';
 
 const SETTINGS_KEY = 'elevator.settings';
-const DEFAULT_SETTINGS = { volume: 0.6, shake: true, sceneId: 'mansion', oneTouch: true, bgm: true, bgmVolume: 0.5 };
+const DEFAULT_SETTINGS = { volume: 0.6, shake: true, sceneId: 'mansion', pattern: 0, oneTouch: true, bgm: true, bgmVolume: 0.5 };
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('stage');
@@ -186,11 +188,12 @@ function setupStartScreen() {
     markScene(pick, id);
   });
   markScene(pick, settings.sceneId);
-  for (const m of MAKERS) $('trialPattern').add(new Option(`パネルなしの柄: ${m.name}`, String(m.pattern)));
+  setupMakerPick();
+  setupCredit();
 
   if (!bleSupported()) {
     $('connect').disabled = true;
-    setNote('パネルにつなぐには Chrome で開いてください（iPad は Bluefy）');
+    setNote('専用パネルとつなぐには Chrome で開いてください（iPad は Bluefy）');
   }
 
   $('connect').addEventListener('click', () => whileBusy(['connect', 'trial'], async () => {
@@ -208,15 +211,115 @@ function setupStartScreen() {
 
   $('trial').addEventListener('click', () => whileBusy(['connect', 'trial'], async () => {
     ensureAudio();
-    const pattern = Number($('trialPattern').value);
+    const maker = makerFor(settings.pattern);
+    const pattern = maker.pattern;
     panelVoice.unlock();
-    panelVoice.load(pattern);
+    panelVoice.load(pattern, maker.voice);
     panel = new FakePanel($('fakeRoot'), pattern, { onSound: (name) => panelVoice.play(name) });
     if (!(await begin(setNote))) {
       panel.dispose();
       panel = null;
     }
   }));
+}
+
+// 使うエレベーターも絵で選ぶ。絵は遊ぶ画面と同じ階数表示を動かして見せ、押すとそのメーカーの音が鳴る
+function setupMakerPick() {
+  const list = $('makerPick');
+  const shows = [];
+  for (const m of MAKERS) {
+    const b = document.createElement('button');
+    b.className = 'pick';
+    b.dataset.id = String(m.pattern);
+    const art = document.createElement('div');
+    art.className = 'elev';
+    const ind = new Indicator(m);
+    ind.canvas.className = 'ind';
+    const doors = document.createElement('div');
+    doors.className = 'doors';
+    const call = document.createElement('div');
+    call.className = 'call';
+    call.innerHTML = '<b></b><b></b>';
+    art.append(ind.canvas, doors, call);
+    const name = document.createElement('span');
+    name.textContent = m.name;
+    b.append(art, name);
+    if (m.gameOnly) {
+      const badge = document.createElement('i');
+      badge.className = 'badge';
+      badge.textContent = 'ゲームだけ';
+      b.append(badge);
+    }
+    b.addEventListener('click', () => {
+      settings.pattern = m.pattern;
+      saveSettings();
+      markScene(list, String(m.pattern));
+      ensureAudio();
+      panelVoice.unlock();
+      panelVoice.load(m.pattern, m.voice).then(() => panelVoice.play(m.chimeOnCall ? 'UPCH' : 'OPEN'));
+    });
+    list.appendChild(b);
+    shows.push(ind);
+  }
+  markScene(list, String(makerFor(settings.pattern).pattern));
+
+  // 1階から9階まで上っていくところを、開始画面が出ている間だけ動かす
+  const FLOOR_MS = 1600;
+  let last = null;
+  let ms = 0;
+  const step = (now) => {
+    requestAnimationFrame(step);
+    if ($('start').classList.contains('hidden')) {
+      last = null;
+      return;
+    }
+    const dt = last === null ? 0 : Math.min(100, now - last);
+    last = now;
+    ms += dt;
+    const label = String(1 + (Math.floor(ms / FLOOR_MS) % 9));
+    for (const ind of shows) {
+      if (ind.state.label !== label) ind.set({ label, dir: 'U', moving: true });
+      ind.tick(dt);
+    }
+  };
+  requestAnimationFrame(step);
+}
+
+// はじめの画面の下の「つくったのは おぎもてっく」。ともくんを押すと跳ねて「できた！」、オカンが両手を上げて喜ぶ
+function setupCredit() {
+  const logo = $('creditLogo').getContext('2d');
+  drawOgimoLogo(logo, 180, 140, 130);
+  const tomo = $('creditTomo');
+  const tctx = tomo.getContext('2d');
+  drawTomoFamily(tctx, 90, 140, 120);
+  const okan = $('creditOkan').getContext('2d');
+  const drawOkanArms = (arms) => {
+    okan.clearRect(0, 0, 150, 150);
+    drawOkan(okan, 75, 148, 144, { arms, say: arms > 0.5 ? 'やったー!!' : '' });
+  };
+  drawOkanArms(0);
+  let cheer = null;
+  tomo.addEventListener('click', () => {
+    tomo.classList.remove('hop');
+    void tomo.offsetWidth;
+    tomo.classList.add('hop');
+    drawOkanArms(1);
+    clearTimeout(cheer);
+    cheer = setTimeout(() => drawOkanArms(0), 1600);
+    ensureAudio();
+    panelVoice.unlock();
+    panelVoice.speak('できた！');
+  });
+}
+
+// 「けしき」の画面のふちから、ときどき ともくんが顔を出す。押すと引っこむ
+function setupPeek() {
+  const c = $('peekTomo');
+  drawTomo(c.getContext('2d'), 45, 118, 62, 104, { wave: 0.2 });
+  c.addEventListener('click', () => {
+    c.classList.add('away');
+    setTimeout(() => c.classList.remove('away'), 5000);
+  });
 }
 
 // 二度押しで手順が2本走らないよう、終わるまでボタンを押せなくする
@@ -352,5 +455,6 @@ if (params.has('view')) {
   setupSettings();
   setupLost();
   setupScenes();
+  setupPeek();
   setupKeys();
 }

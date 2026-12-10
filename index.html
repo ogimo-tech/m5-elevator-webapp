@@ -16,9 +16,22 @@
 
   #start { background: radial-gradient(ellipse at 50% 35%, #2c3e57 0%, #121820 70%); display: flex; overflow-y: auto; }
   /* 縦にはみ出したときも上が切れずにスクロールできるよう、flex と margin: auto で真ん中に置く */
-  #start .card { width: min(660px, 92vw); text-align: center; padding: 20px 0; margin: auto; }
+  #start .card { width: min(800px, 94vw); text-align: center; padding: 20px 0; margin: auto; }
   #start h1 { font-size: clamp(28px, 5.4vw, 46px); line-height: 1.25; margin: 0 0 8px; letter-spacing: .04em; }
-  #start .lead { color: #c9d3df; margin: 0 0 20px; font-size: 18px; }
+  #start .lead { color: #c9d3df; margin: 0 0 8px; font-size: 18px; }
+  #start .step { display: flex; justify-content: center; align-items: center; gap: 10px; margin: 18px 0 10px; font-size: 20px; text-align: left; }
+  #start .step i { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%;
+    background: #ffb347; color: #2a1a00; font-style: normal; font-weight: 800; }
+  #start .sub { margin: 8px 0 0; color: #9fb0c3; font-size: 13px; }
+  .elev { position: relative; aspect-ratio: 16 / 10; background: linear-gradient(#f1ece3, #d8d0c2); }
+  .elev .ind { position: absolute; top: 7%; left: 29%; width: 42%; border: 3px solid #4a4f56; border-radius: 4px; box-sizing: border-box; }
+  .elev .doors { position: absolute; left: 27%; width: 46%; top: 46%; bottom: 0; box-sizing: border-box;
+    border: 4px solid #8d939a; border-bottom: 0;
+    background: linear-gradient(90deg, #b3b9c0, #e8ebee 25%, #aab0b7 49%, #5a6068 50%, #aab0b7 51%, #e8ebee 75%, #b3b9c0); }
+  .elev .call { position: absolute; left: 78%; top: 60%; width: 7%; padding: 4% 0; border-radius: 3px; background: #c4c8cd;
+    display: flex; flex-direction: column; align-items: center; gap: 12%; }
+  .elev .call b { width: 60%; aspect-ratio: 1; border-radius: 50%; background: #6b7179; }
+  .elev .call b:first-child { background: #ffb347; box-shadow: 0 0 6px #ffb347; }
   .picks { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
   .picks .pick { flex: 0 0 calc((100% - 24px) / 3); box-sizing: border-box; display: flex; flex-direction: column; padding: 0; border-radius: 14px; border: 4px solid transparent;
     background: #2a3440; color: #fff; overflow: hidden; cursor: pointer; font: inherit; -webkit-tap-highlight-color: transparent; }
@@ -27,14 +40,33 @@
   .picks .pick.now { border-color: #ffb347; background: #ffb347; transform: scale(1.04); }
   .picks .pick.now span { color: #2a1a00; }
   .picks .pick:active { transform: scale(.96); }
-  @media (max-width: 480px) { .picks .pick { flex-basis: calc((100% - 12px) / 2); } }
-  #start select { width: 100%; font-size: 18px; padding: 10px; border-radius: 10px; border: 0; }
-  #start .buttons { display: grid; gap: 12px; margin: 22px auto 0; max-width: 560px; }
-  #start .buttons button { font-size: 22px; font-weight: 700; padding: 18px; border-radius: 14px; border: 0; cursor: pointer; }
+  #scenePick .pick { flex-basis: calc((100% - 48px) / 5); }
+  #makerPick, #start .buttons, #start .sub { max-width: 600px; margin-left: auto; margin-right: auto; }
+  #makerPick { max-width: 720px; }
+  #makerPick .pick { flex-basis: calc((100% - 36px) / 4); position: relative; }
+  #makerPick .badge { position: absolute; top: 6px; right: 6px; padding: 2px 8px; border-radius: 10px;
+    background: #36560f; color: #d8efbf; font-size: 12px; font-weight: 700; }
+  #credit { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 8px; flex-wrap: wrap; }
+  #credit canvas { height: 76px; width: auto; }
+  #creditTomo { cursor: pointer; }
+  #creditTomo.hop { animation: tomo-hop .6s ease-out; }
+  @keyframes tomo-hop { 0%, 100% { transform: translateY(0); } 35% { transform: translateY(-18px) scaleY(1.06); } 60% { transform: translateY(0) scaleY(.92); } }
+  #credit .who { color: #c9d3df; font-size: 13px; line-height: 1.4; text-align: left; }
+  #credit .who b { color: #b6f36a; font-size: 16px; }
+  #scenes .card { position: relative; }
+  /* カードのふちの向こうから顔を出す。箱からはみ出た分は見せない */
+  #peekBox { position: absolute; top: -50px; right: 40px; width: 45px; height: 50px; overflow: hidden; }
+  #peekTomo { display: block; width: 45px; height: 60px; cursor: pointer; animation: tomo-peek 7s ease-in-out infinite; }
+  #peekTomo.away { animation: none; transform: translateY(60px); transition: transform .25s; }
+  @keyframes tomo-peek { 0%, 55%, 100% { transform: translateY(60px); } 65%, 88% { transform: translateY(8px); } }
+  @media (max-width: 720px) { #scenePick .pick { flex-basis: calc((100% - 24px) / 3); } }
+  @media (max-width: 480px) { .picks .pick, #scenePick .pick, #makerPick .pick { flex-basis: calc((100% - 12px) / 2); } }
+  #start .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 520px) { #start .buttons { grid-template-columns: 1fr; } }
+  #start .buttons button { font-size: 20px; font-weight: 700; padding: 18px; border-radius: 14px; border: 0; cursor: pointer; }
   #connect { background: #ffb347; color: #222; }
   #connect:disabled { background: #6b6b6b; color: #bbb; cursor: not-allowed; }
   #trial { background: #5cc8f0; color: #0f2230; }
-  #trialPattern { margin-top: 6px; }
   #start .note { color: #ffcf8a; font-size: 15px; min-height: 22px; margin-top: 14px; }
 
   #hud { position: fixed; top: 12px; right: 12px; z-index: 15; display: flex; gap: 10px; align-items: center; }
@@ -81,13 +113,23 @@
   <div class="card">
     <h1>バーチャル<wbr>エレベーター<wbr>システム</h1>
     <p class="lead">パネルの ▲▼ で よんで、のって、いきたい かいへ。</p>
-    <div id="scenePick" class="picks" aria-label="けしきを えらぶ"></div>
+    <h2 class="step"><i>1</i>けしきを えらぶ</h2>
+    <div id="scenePick" class="picks"></div>
+    <h2 class="step"><i>2</i>使うエレベーターを えらぶ</h2>
+    <div id="makerPick" class="picks"></div>
+    <p class="sub">専用パネルと つなぐときは、パネルで選んだ メーカーに なります</p>
+    <h2 class="step"><i>3</i>あそびかたを えらぶ</h2>
     <div class="buttons">
-      <button id="connect">パネルにつなぐ</button>
-      <button id="trial">パネルなしで試す</button>
-      <select id="trialPattern" aria-label="パネルなしのときのメーカー柄"></select>
+      <button id="connect">専用パネルとつなげて遊ぶ</button>
+      <button id="trial">ゲームだけで遊ぶ</button>
     </div>
     <div class="note" id="startNote"></div>
+    <div id="credit">
+      <canvas id="creditLogo" width="360" height="150" aria-label="OGIMOテック開発室"></canvas>
+      <div class="who">つくったのは<br><b>おぎもてっく</b></div>
+      <canvas id="creditTomo" width="180" height="150" aria-label="ともくん"></canvas>
+      <canvas id="creditOkan" width="150" height="150" aria-label="オカン"></canvas>
+    </div>
   </div>
 </div>
 
@@ -116,6 +158,7 @@
 
 <div id="scenes" class="layer hidden">
   <div class="card">
+    <div id="peekBox"><canvas id="peekTomo" width="90" height="120" aria-label="ともくん"></canvas></div>
     <h2>けしきを かえる</h2>
     <div id="sceneList" class="picks"></div>
     <button class="secondary" id="closeScenes">とじる</button>

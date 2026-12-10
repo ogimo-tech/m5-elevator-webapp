@@ -70,6 +70,24 @@ test('扉の方へ戻り始めるのは、止まって少し待ってから', ()
   assert.equal(gazeReturnAt(10000, { turnMs: 2000 }), 10500);
 });
 
+test('短い移動でも holdMs があれば、外を向き切って holdMs 眺めてから戻る', () => {
+  const spec = { turnMs: 2200, settleMs: 600, holdMs: 1200 };
+  // 1階だけ（1.5秒で着く）: 向き始め 0 → 向き切る 2200 → 眺めて 3400
+  assert.equal(gazeReturnAt(1500, spec, 0), 3400);
+  // 長い移動は止まってから settleMs
+  assert.equal(gazeReturnAt(10000, spec, 0), 10600);
+  // holdMs が無いスタイルはこれまでどおり
+  assert.equal(gazeReturnAt(1500, { turnMs: 2200, settleMs: 600 }, 0), 2100);
+});
+
+test('展望タワーは1階だけの移動でも外を向く', async () => {
+  const src = (await import('node:fs')).readFileSync(new URL('../js/world/styles/observation.js', import.meta.url), 'utf8');
+  const m = src.match(/rideGaze: ({[^}]*})/);
+  const spec = Function(`return ${m[1]}`)();
+  assert.equal(shouldGaze(spec, 1000), true);
+  assert.ok(spec.holdMs > 0);
+});
+
 test('1回の歩きで足音は5歩。進み具合をまたいだ歩だけ返す', () => {
   assert.deepEqual(stepsCrossed(0, 1, 5), [0, 1, 2, 3, 4]);
   assert.deepEqual(stepsCrossed(0, 0.09, 5), []);

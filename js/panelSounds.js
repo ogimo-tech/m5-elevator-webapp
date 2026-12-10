@@ -18,7 +18,9 @@ export function trackFile(track) {
   return `sounds/${String(track).padStart(4, '0')}.mp3`;
 }
 
+// SD カードに音源があるのは柄 0〜2 だけ。ほかの柄で番号を計算すると別の柄の声に当たってしまう
 export function tracksFor(pattern) {
+  if (pattern > 2) return null;
   return Object.fromEntries([...BASE_NAMES, ...FLOOR_NAMES].map((n) => [n, soundTrack(n, pattern)]));
 }
 

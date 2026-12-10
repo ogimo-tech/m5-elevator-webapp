@@ -926,6 +926,56 @@ function buildOutside(kit, scene) {
     add(f.build(), plain);
   }
 
+  // ビルの屋上の緑の「おぎも」看板（2枚）。1枚めは かごの正面（大通りの左）、
+  // 2枚めは展望台で振り返ると右のガラスの観覧車の右下に見える（観覧車にも札にも重ならない）
+  {
+    const tex = kit.canvasTexture(1024, 368, (c, w, h) => {
+      const G = kit.ogimo.GREEN;
+      c.fillStyle = G.deep;
+      c.fillRect(0, 0, w, h);
+      const grad = c.createLinearGradient(0, 0, w, h);
+      grad.addColorStop(0, G.a);
+      grad.addColorStop(0.55, G.b);
+      grad.addColorStop(1, G.c);
+      c.fillStyle = grad;
+      c.beginPath();
+      c.roundRect(18, 18, w - 36, h - 36, 36);
+      c.fill();
+      c.fillStyle = '#ffffff';
+      c.beginPath();
+      c.ellipse(190, h / 2 + 6, 150, 150, 0, 0, TAU);
+      c.fill();
+      kit.ogimo.drawTomo(c, 190, h - 52, 150, 262, { wave: 0.3 });
+      c.font = '900 200px "Yu Gothic UI", "Meiryo", "Hiragino Sans", sans-serif';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.lineJoin = 'round';
+      c.lineWidth = 26;
+      c.strokeStyle = '#1b1b1b';
+      c.strokeText('おぎも', 650, h / 2 + 10);
+      c.fillStyle = '#ffffff';
+      c.fillText('おぎも', 650, h / 2 + 10);
+    });
+    const face = makeGeo(THREE);
+    const f = makeGeo(THREE);
+    for (const [tx, tz] of [[-68, -241], [259, -327]]) {
+      const b = L.buildings.reduce((best, x) => {
+        const d = Math.hypot((x.x0 + x.x1) / 2 - tx, (x.z0 + x.z1) / 2 - tz);
+        return d < best.d ? { d, x } : best;
+      }, { d: Infinity, x: null }).x;
+      const cx = (b.x0 + b.x1) / 2;
+      const W = Math.min(32, b.x1 - b.x0), H = W * 0.36;
+      const z = b.z1 - 2.5, y0 = b.h + 3.2;
+      face.quad([cx - W / 2, y0, z], [cx + W / 2, y0, z], [cx + W / 2, y0 + H, z], [cx - W / 2, y0 + H, z], '#ffffff', { uv: [0, 0, 1, 0, 1, 1, 0, 1], shade: 1 });
+      f.box(cx - W / 2 - 0.4, cx + W / 2 + 0.4, y0 - 0.4, y0 + H + 0.4, z - 0.8, z - 0.05, '#2f3a2a', { bottom: true });
+      for (const dx of [-0.38, 0, 0.38]) f.box(cx + dx * W - 0.3, cx + dx * W + 0.3, b.h, y0, z - 0.7, z - 0.1, '#7b8894', { top: false });
+      // ふちの電球（看板を明るく見せる）
+      for (let i = 0; i <= 14; i++) f.box(cx - W / 2 + (i * W) / 14 - 0.25, cx - W / 2 + (i * W) / 14 + 0.25, y0 + H + 0.4, y0 + H + 0.9, z - 0.3, z + 0.1, '#fff3b0');
+    }
+    add(face.build(), outsideMaterial(THREE, shared, { map: tex, haze: 0.5 }));
+    add(f.build(), plain);
+  }
+
   // 旗（シェーダーでなびかせる）
   {
     const g = makeGeo(THREE);
@@ -1793,6 +1843,10 @@ function buildCar(kit, scene, maker) {
     put(panel, kit.roundButton(text, 0.03, { bg: '#dfe4ea', fg: '#15202c', font: 'bold 46px sans-serif' }), x, -0.33, 0.003);
   }
   put(panel, kit.sign(TOWER, { w: panelW * 0.8, h: 0.045, bg: '#11161c', fg: '#7fe3ff' }), 0, -0.44, 0.003);
+  // 操作盤のすぐ下に、作った会社の銘板
+  const plateW = panelW * 0.7;
+  put(group, kit.ogimo.nameplate(plateW), panelX, 0.605, zf - 0.006, Math.PI);
+  put(group, kit.plane(plateW + 0.014, plateW * (160 / 512) + 0.014, steel), panelX, 0.605, zf - 0.004, Math.PI);
 
   // 反対側のそで壁にフロア案内
   const poster = kit.plane(panelW * 0.92, panelW * 0.92 * (640 / 384), new THREE.MeshBasicMaterial({ map: guideTexture(kit, scene) }));
@@ -1982,12 +2036,13 @@ function shop(kit, floor) {
 
   const white = std('#fffdf8', { roughness: 0.5 });
   const colors = ['#ff6f61', '#ffd23f', '#4aa3e8', '#58c98b', '#ff8fc1', '#9b7bea', '#ff9f43', '#6cc3f2'];
-  const shelf = (x, z0, len, side) => {
+  const shelf = (x, z0, len, side, keep) => {
     put(g, kit.box(0.42, 2.0, len, white), x, 1.0, z0 + len / 2);
     for (let r = 0; r < 4; r++) {
       const y = 0.32 + r * 0.46;
       put(g, kit.box(0.5, 0.035, len, std('#f2c9a0')), x - side * 0.03, y, z0 + len / 2);
       for (let z = z0 + 0.16; z < z0 + len - 0.1; z += 0.2 + rnd() * 0.12) {
+        if (keep && r === keep.row && z > keep.z0 && z < keep.z1) continue;
         const c = std(colors[Math.floor(rnd() * colors.length)]);
         const k = rnd();
         if (k < 0.45) put(g, kit.box(0.16, 0.14 + rnd() * 0.16, 0.14, c), x - side * 0.2, y + 0.11, z);
@@ -2005,8 +2060,23 @@ function shop(kit, floor) {
       }
     }
   };
-  shelf(-2.78, 1.4, 3.6, -1);
+  shelf(-2.78, 1.4, 3.6, -1, { row: 2, z0: 3.7, z1: 5.0 });
   shelf(2.78, 1.4, 3.6, 1);
+
+  // 左の棚の目の高さに、ともくんのぬいぐるみと 10色の小さなキューブ（4・3・2・1 の山づみ）
+  const shelfTop = 1.24 + 0.0175;
+  const tomo = kit.ogimo.tomoFigure(0.32);
+  put(g, tomo, -2.6, shelfTop, 4.0, Math.PI / 2);
+  const cube = 0.064;
+  const cubeColors = ['#e8443a', '#ff8fc1', '#ff9f43', '#ffd23f', '#a5d936', '#2fae4e', '#6cc3f2', '#2f6fd6', '#26282c', '#fbfbf7'];
+  let ci = 0;
+  for (let k = 0; k < 4; k++) {
+    for (let i = 0; i < 4 - k; i++) {
+      const z = 4.62 + (i - (3 - k) / 2) * (cube + 0.004);
+      put(g, kit.box(cube, cube, cube, std(cubeColors[ci++], { roughness: 0.45 })), -2.6, shelfTop + cube / 2 + k * cube, z);
+    }
+  }
+  put(g, kit.sign('ともくん と 10いろ キューブ', { w: 0.62, h: 0.075, bg: '#36560f', fg: '#ffffff' }), -2.495, 1.19, 4.32, Math.PI / 2);
 
   // 奥のレジと、しま模様の日よけ
   const stripe = kit.stripeTexture({ colors: ['#ff7f6a', '#fffdf8'], stripes: 8, size: 256, repeat: [2, 1] });
@@ -2331,8 +2401,17 @@ function deck(kit, floor) {
     return put(g, m, x, y + 0.1, 0.085);
   });
 
+  // てっぺんに着いて扉が開くと、切り抜きのオカンが片手を上げて手をふり「やったー!!」
+  const okan = kit.ogimo.okanStandee(1.3);
+  put(g, okan, -1.2, 0, 6.8, Math.PI);
+  okan.userData.setArms(0);
+
   let since = -1;
   g.userData.animate = (t, state, show, dt = 0) => {
+    const cheer = show >= 0 ? Math.max(hill(show, 0.5, 0.8, 2.3, 2.6), hill(show, 3.0, 3.25, 7, 7.5)) : 0;
+    // 上げきったら 0.8〜1 を行き来させて手をふる
+    okan.userData.setArms(cheer > 0.95 ? 0.9 + 0.1 * Math.sin(show * 9) : cheer);
+    okan.position.y = cheer > 0.9 ? Math.abs(Math.sin(show * 7)) * 0.06 : 0;
     scopes.forEach((s, i) => {
       s.head.rotation.y = Math.sin(t * 0.45 + i * 1.9) * 0.6;
       s.head.rotation.x = Math.sin(t * 0.3 + i) * 0.12 + 0.1;
@@ -2389,30 +2468,9 @@ const EMBLEMS = {
       c.fill();
     }
   },
-  5(c) {
-    c.strokeStyle = '#3b7ddd';
-    c.lineWidth = 5;
-    c.beginPath();
-    c.moveTo(64, 36);
-    c.lineTo(64, 22);
-    c.stroke();
-    c.fillStyle = '#ff7f6a';
-    c.beginPath();
-    c.arc(64, 20, 7, 0, TAU);
-    c.fill();
-    c.fillStyle = '#e6edf4';
-    c.beginPath();
-    c.roundRect(28, 36, 72, 60, 14);
-    c.fill();
-    c.stroke();
-    c.fillStyle = '#19b5d8';
-    for (const x of [48, 80]) {
-      c.beginPath();
-      c.arc(x, 60, 9, 0, TAU);
-      c.fill();
-    }
-    c.fillStyle = '#3b7ddd';
-    c.fillRect(48, 78, 32, 6);
+  // おぎもてっく: ロゴの M の中にいる ともくん
+  5(c, kit) {
+    kit.ogimo.drawTomo(c, 64, 110, 46, 84, { wave: 0.3 });
   },
   6(c) {
     c.fillStyle = '#e0a458';
@@ -2587,7 +2645,7 @@ function emblemTexture(kit, n, accent) {
     c.strokeStyle = accent;
     c.lineWidth = 8;
     c.strokeRect(4, 4, 120, 120);
-    EMBLEMS[n]?.(c);
+    EMBLEMS[n]?.(c, kit);
   });
 }
 
@@ -2726,93 +2784,78 @@ function heroToy(b) {
   };
 }
 
-// ── 5階 ロボット: 受付ロボがおじぎをして手をふる ──
-function heroRobot(b) {
+// ── 5階 おぎもてっく: 台の上の白いロボットの腕が、ハンドベルを ちりん と鳴らす ──
+function heroArm(b) {
   const { g, THREE, kit, std, glow, put, cyl, ball } = b;
-  const white = std('#f4f7fa', { roughness: 0.35, metalness: 0.1 }), acc = std(b.co.accent, { roughness: 0.4 }), dark = std('#2c3644', { roughness: 0.4, metalness: 0.3 });
-  const eyeMat = glow('#7fe3ff');
-  const heart = glow('#ff7f9a');
-  const mini = (x, y, z, s) => {
-    const r = new THREE.Group();
-    r.add(kit.box(0.3, 0.3, 0.22, white, 0, 0.27, 0), kit.box(0.26, 0.2, 0.2, white, 0, 0.56, 0), kit.box(0.3, 0.1, 0.24, dark, 0, 0.06, 0));
-    for (const dx of [-0.06, 0.06]) {
-      const e = new THREE.Mesh(new THREE.CircleGeometry(0.032, 14), eyeMat);
-      e.position.set(dx, 0.57, 0.101);
-      r.add(e);
-    }
-    r.scale.setScalar(s);
-    put(g, r, x, y, z);
-    return r;
+  const white = std('#f6f7f4', { roughness: 0.35, metalness: 0.05 }), acc = std(b.co.accent, { roughness: 0.45 }), dark = std('#3a4048', { roughness: 0.45, metalness: 0.35 });
+  const gold = std('#ffcf3f', { metalness: 0.35, roughness: 0.3, emissive: '#5a3c00', emissiveIntensity: 0.5, side: THREE.DoubleSide });
+  const joint = (r, len) => {
+    const j = cyl(r, r, len, dark, 18);
+    j.rotation.z = Math.PI / 2;
+    return j;
   };
-  const robot = new THREE.Group();
-  put(g, robot, 0, 0, HERO_Z, Math.PI);
-  robot.add(cyl(0.3, 0.36, 0.16, dark, 24));
-  robot.children[0].position.y = 0.08;
-  const lower = cyl(0.2, 0.27, 0.56, white, 20);
-  lower.position.y = 0.44;
-  robot.add(lower);
-  const hip = new THREE.Group();
-  hip.position.y = 0.72;
-  robot.add(hip);
-  hip.add(kit.box(0.54, 0.44, 0.34, white, 0, 0.24, 0), kit.box(0.56, 0.07, 0.36, acc, 0, 0.04, 0));
-  const chest = kit.plane(0.2, 0.16, heart);
-  chest.position.set(0, 0.27, 0.172);
-  hip.add(chest);
-  const head = new THREE.Group();
-  head.position.y = 0.52;
-  hip.add(head);
-  head.add(kit.box(0.5, 0.36, 0.36, white, 0, 0.2, 0));
-  const face = kit.plane(0.42, 0.24, dark);
-  face.position.set(0, 0.2, 0.182);
-  head.add(face);
-  const eyes = [-0.1, 0.1].map((x) => {
-    const e = new THREE.Mesh(new THREE.CircleGeometry(0.05, 18), eyeMat);
-    e.position.set(x, 0.22, 0.184);
-    head.add(e);
-    return e;
-  });
-  const mouth = kit.plane(0.1, 0.022, eyeMat);
-  mouth.position.set(0, 0.12, 0.184);
-  head.add(mouth);
-  for (const s of [-1, 1]) {
-    const ear = cyl(0.07, 0.07, 0.05, acc, 14);
-    ear.rotation.z = Math.PI / 2;
-    ear.position.set(s * 0.27, 0.2, 0);
-    head.add(ear);
-  }
-  head.add(kit.box(0.015, 0.14, 0.015, dark, 0, 0.45, 0));
-  const lamp = ball(0.045, glow('#ffd23f'), 10);
-  lamp.position.set(0, 0.54, 0);
-  head.add(lamp);
-  const arms = [-1, 1].map((s) => {
-    const arm = new THREE.Group();
-    arm.position.set(s * 0.32, 0.38, 0);
-    arm.add(kit.box(0.09, 0.34, 0.09, white, 0, -0.17, 0));
-    const hand = ball(0.075, acc, 12);
-    hand.position.y = -0.38;
-    arm.add(hand);
-    hip.add(arm);
-    return arm;
-  });
-  // 扉の横の小さいロボ
-  const buddy = mini(-0.95, 0, 0.32, 1);
+  // 台
+  put(g, cyl(0.34, 0.38, 0.72, white, 28), 0, 0.36, HERO_Z);
+  put(g, cyl(0.345, 0.345, 0.06, acc, 28), 0, 0.6, HERO_Z);
+  put(g, cyl(0.37, 0.37, 0.03, dark, 28), 0, 0.735, HERO_Z);
+  put(g, kit.sign('おぎも アーム', { w: 0.42, h: 0.09, bg: b.co.deep, fg: '#ffffff' }), 0, 0.42, HERO_Z - 0.375, Math.PI);
 
+  // 腕（根もとから順に入れ子。各関節の +y が次の部品へ向かう）
+  const turret = new THREE.Group();
+  put(g, turret, 0, 0.75, HERO_Z, Math.PI);
+  turret.scale.setScalar(1.3);
+  turret.add(cyl(0.17, 0.2, 0.12, white, 24));
+  turret.children[0].position.y = 0.06;
+  turret.add(kit.box(0.2, 0.025, 0.2, acc, 0, 0.125, 0));
+  const shoulder = new THREE.Group();
+  shoulder.position.y = 0.2;
+  turret.add(shoulder);
+  shoulder.add(joint(0.075, 0.22), kit.box(0.12, 0.46, 0.1, white, 0, 0.23, 0), kit.box(0.125, 0.05, 0.105, acc, 0, 0.3, 0));
+  const elbow = new THREE.Group();
+  elbow.position.y = 0.46;
+  shoulder.add(elbow);
+  elbow.add(joint(0.065, 0.19), kit.box(0.1, 0.36, 0.085, white, 0, 0.18, 0));
+  const wrist = new THREE.Group();
+  wrist.position.y = 0.36;
+  elbow.add(wrist);
+  wrist.add(joint(0.05, 0.15), kit.box(0.11, 0.07, 0.07, dark, 0, 0.06, 0));
+  for (const s of [-1, 1]) wrist.add(kit.box(0.022, 0.07, 0.05, white, s * 0.04, 0.12, 0));
+  const led = ball(0.018, glow('#36e07c'), 8);
+  led.position.set(0, 0.06, 0.04);
+  wrist.add(led);
+
+  // ハンドベル（にぎり→ベルの口の順に +y へ）
+  const bell = new THREE.Group();
+  bell.position.y = 0.08;
+  wrist.add(bell);
+  const handle = cyl(0.018, 0.022, 0.16, std('#7a4a2b', { roughness: 0.6 }), 12);
+  handle.position.y = 0.08;
+  bell.add(handle);
+  const profile = [[0.02, 0], [0.065, 0.018], [0.088, 0.07], [0.096, 0.14], [0.125, 0.21], [0.145, 0.24]].map(([x, y]) => new THREE.Vector2(x, y));
+  const cup = new THREE.Mesh(new THREE.LatheGeometry(profile, 24), gold);
+  cup.position.y = 0.15;
+  bell.add(cup);
+  const clapper = ball(0.022, dark, 10);
+  clapper.position.y = 0.37;
+  bell.add(clapper);
+
+  // 扉の横には ともくんの置きもの
+  put(g, kit.ogimo.tomoFigure(0.55), -0.95, 0, 0.32);
+
+  const chirin = (state) => state?.sfx?.melody([2637, 3136, 2637, 3136], { gap: 0.11, dur: 0.45, peak: 0.016 });
   return (t, show, dt, state) => {
-    const bow = show >= 0 ? hill(show, 0.4, 1.0, 1.7, 2.2) : 0;
-    const wave = show >= 0 ? hill(show, 2.1, 2.5, 7, 7.6) : 0;
-    hip.rotation.x = bow * 0.7;
-    head.rotation.x = bow * 0.25;
-    head.rotation.y = (1 - bow) * (1 - wave) * Math.sin(t * 0.7) * 0.35;
-    // 体の向きが逆なので、画面で右に見えるのは左うで
-    arms[0].rotation.z = -wave * (2.55 + Math.sin(t * 9) * 0.32);
-    arms[1].rotation.z = bow * 0.15;
-    const blink = t % 3.1 < 0.13 ? 0.12 : 1;
-    for (const e of eyes) e.scale.y = blink;
-    mouth.scale.x = 1 + wave * 0.8 + bow * 0.4;
-    chest.scale.setScalar(1 + 0.16 * Math.sin(t * 5) * (show >= 0 ? 1 : 0.3));
-    lamp.scale.setScalar(1 + 0.25 * Math.sin(t * 6));
-    buddy.rotation.y = Math.sin(t * 0.9) * 0.5;
-    if (b.once('hello', show >= 0.75)) state?.sfx?.melody([988, 1319, 1175], { gap: 0.11, dur: 0.18, peak: 0.02, type: 'triangle' });
+    const up = show >= 0 ? hill(show, 0.2, 0.7, 4.4, 5.2) : 0;
+    const ring = show >= 0 ? Math.max(hill(show, 0.8, 0.95, 1.9, 2.1), hill(show, 2.5, 2.65, 3.6, 3.8)) : 0;
+    // 扉から腕の曲がりが横向きに見えるよう、少し扉寄りの横（画面の右）へ傾ける
+    turret.rotation.y = Math.PI / 2 - 0.4 - up * 0.3 + (1 - up) * Math.sin(t * 0.6) * 0.45;
+    shoulder.rotation.x = lerp(-0.15 + Math.sin(t * 0.9) * 0.05, -0.05, up);
+    elbow.rotation.x = lerp(-1.1, -0.45, up);
+    const swing = Math.sin(t * 17) * ring;
+    wrist.rotation.x = lerp(-0.7, -0.35, up) + swing * 0.55;
+    clapper.position.z = -swing * 0.05;
+    led.scale.setScalar(1 + 0.4 * ring * Math.abs(Math.sin(t * 9)));
+    if (b.once('ring1', show >= 0.85)) chirin(state);
+    if (b.once('ring2', show >= 2.55)) chirin(state);
   };
 }
 
@@ -3575,7 +3618,7 @@ function heroStars(b) {
 // 階の番号 → 会社。company は部屋の看板、sub は扉の横の札の下の行
 const COMPANIES = {
   4: { company: 'ころりん おもちゃラボ', sub: 'あそびの けんきゅう', accent: '#f39c12', deep: '#b9650a', wall: '#fff3cf', hallWall: '#f7e3a8', ceiling: '#fffaf0', floor: ['#f1cf73', 'dots'], sofa: '#e8443a', hero: heroToy },
-  5: { company: 'ぴぽ ロボット こうぼう', sub: 'おでむかえロボ', accent: '#3b7ddd', deep: '#23508f', wall: '#e3ebf2', hallWall: '#d3dde8', ceiling: '#f4f7fa', floor: ['#7c8794', 'plate'], sofa: '#4f6d8a', hero: heroRobot },
+  5: { company: 'おぎもてっく かいはつしつ', sub: 'ワクワクを つくる', accent: '#5aae1e', deep: '#36560f', wall: '#f1f6ea', hallWall: '#d8eec4', ceiling: '#f8fbf4', floor: ['#6c7782', 'plate'], sofa: '#5aae1e', hero: heroArm, logo: true },
   6: { company: 'ふわりん おかし こうぼう', sub: 'ドーナツ やけたよ', accent: '#ef6fa0', deep: '#b8436f', wall: '#ffe6ee', hallWall: '#ffd3e0', ceiling: '#fff8f4', floor: ['#f6b8cd', 'checker'], sofa: '#7a4a2b', hero: heroSweets },
   7: { company: 'ひらり えほんしゃ', sub: 'えほんを つくる', accent: '#8a6cd8', deep: '#5a3fa6', wall: '#f6efe0', hallWall: '#e6dcf6', ceiling: '#fbf7ee', floor: ['#b88a5c', 'planks'], sofa: '#8a6cd8', hero: heroBook },
   8: { company: 'そらみ おてんきセンター', sub: 'あしたの おてんき', accent: '#19a8cc', deep: '#0f6f8c', wall: '#e4f5fb', hallWall: '#c9ebf6', ceiling: '#f6fcff', floor: ['#3c66a8', 'clouds'], sofa: '#19a8cc', hero: heroWeather },
@@ -3613,6 +3656,18 @@ function office(kit, floor) {
   put(g, kit.box(1.7, 0.05, 0.7, white), -1.9, 1.02, 2.8);
   put(g, kit.box(1.6, 0.12, 0.02, std(co.accent)), -1.9, 0.86, 2.49);
   put(g, kit.plane(0.44, 0.44, emblemMat), -1.9, 0.5, 2.488, Math.PI);
+  if (co.logo) {
+    // 左の壁にロゴの看板。乗り場の奥を向くと目に入る
+    const logoTex = kit.canvasTexture(512, 256, (c, w, h) => {
+      c.fillStyle = '#ffffff';
+      c.beginPath();
+      c.roundRect(0, 0, w, h, 28);
+      c.fill();
+      kit.ogimo.drawOgimoLogo(c, w / 2, h - 22, 196, { sub: 'かいはつしつ' });
+    });
+    put(g, kit.box(0.03, 0.86, 1.66, std(co.deep)), -2.985, 1.62, 4.2);
+    put(g, kit.plane(1.6, 0.8, new THREE.MeshBasicMaterial({ map: logoTex })), -2.965, 1.62, 4.2, Math.PI / 2);
+  }
 
   // ガラスの仕切り（真ん中があいている）と、その奥の机
   for (const s of [-1, 1]) {
@@ -3664,11 +3719,46 @@ function office(kit, floor) {
 
 const SCENERY = { lobby, shop, restaurant, deck, office };
 
+// ともくん さがしの隠れ場所（景色の種類ごと）。どれも乗り場とかごの扉ごしに見え、物のうしろから顔を出す。
+// ry = π は扉の方を向く
+const HIDE_SPOTS = {
+  lobby: [
+    { x: 1.9, y: 0, z: 5.6, ry: Math.PI, h: 0.6 },
+    { x: -1.95, y: 0.22, z: 5.95, ry: Math.PI, h: 0.58 },
+    { x: -2.1, y: 0, z: 7.45, ry: Math.PI, h: 0.6 },
+  ],
+  shop: [
+    { x: 0.35, y: 0.42, z: 6.15, ry: Math.PI, h: 0.6 },
+    { x: -0.9, y: 0.6, z: 7.65, ry: Math.PI, h: 0.6 },
+    { x: 1.95, y: 0, z: 6.95, ry: Math.PI, h: 0.6 },
+  ],
+  restaurant: [
+    { x: -0.95, y: 0, z: 4.5, ry: Math.PI, h: 0.55 },
+    { x: 0.9, y: 0.6, z: 7.75, ry: Math.PI, h: 0.6 },
+    { x: 1.35, y: 0, z: 6.2, ry: Math.PI, h: 0.55 },
+  ],
+  deck: [
+    { x: 0.55, y: 0, z: 7.05, ry: Math.PI, h: 0.62 },
+    { x: -1.95, y: 0, z: 5.4, ry: Math.PI, h: 0.5 },
+    { x: 1.25, y: 0, z: 8.1, ry: Math.PI, h: 0.5 },
+  ],
+  // 奥の机（ガラスの仕切りの向こう）は、どの会社の置きものにもじゃまされない
+  office: [
+    { x: -1.45, y: 0.5, z: 7.3, ry: Math.PI, h: 0.6 },
+    { x: 1.45, y: 0.5, z: 7.3, ry: Math.PI, h: 0.6 },
+    { x: 2.15, y: 0, z: 7.55, ry: Math.PI, h: 0.6 },
+  ],
+};
+
 function buildScenery(kit, floor, scene) {
   live.scene = scene ?? live.scene;
   if (!live.shared) live.shared = { steelTex: hairlineTexture(kit), glassTex: glareTexture(kit) };
-  const make = SCENERY[floor.scenery?.type] ?? lobby;
-  const g = make(kit, floor);
+  const type = SCENERY[floor.scenery?.type] ? floor.scenery.type : 'lobby';
+  const g = SCENERY[type](kit, floor);
+  // 階ごとに順番を変える。種が小さいと乱数の1つめがほぼ 0 になり、どの階も最初は同じ場所に出てしまうので大きく散らす
+  const hide = kit.ogimo.hideAndSeek(HIDE_SPOTS[type], { seed: floor.n * 104729 + 12345 });
+  g.add(hide.group);
+  g.userData.hide = hide;
   live.scenery = g;
   return g;
 }
@@ -3700,6 +3790,7 @@ function tick(dtMs, state) {
   if (!sc?.parent) return;
   // show は「着いて扉が開き始めてからの秒数」。かごの中から扉ごしに見える間に見どころが来るよう、景色はこれで動かす
   const u = sc.userData;
+  u.hide?.update(dtMs, state.doorF);
   const dt = dtMs / 1000;
   const watching = state.phase === 'arriving' || state.phase === 'alighting' || (state.phase === 'hall' && state.inCar);
   if (u.show === undefined) u.show = -1;
@@ -3720,6 +3811,6 @@ export default {
   buildScenery,
   buildOutside,
   tick,
-  // 4→10（5.0秒）でも街を見せる。1→2 などもっと短い区間は向ききる前に着くので向かない
-  rideGaze: { yaw: 0, turnMs: 2200, settleMs: 600, minRideMs: 4500 },
+  // 1階だけの移動でもガラスの方を向く。着くのが早いときは、向き切って少し眺めてから扉の方へ戻る
+  rideGaze: { yaw: 0, turnMs: 2200, settleMs: 600, minRideMs: 0, holdMs: 1200 },
 };

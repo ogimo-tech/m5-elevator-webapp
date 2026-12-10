@@ -34,7 +34,7 @@ function newLive(scene) {
   const port = { terminal: portAlt('terminal'), skyport: portAlt('skyport'), station: portAlt('station') };
   return {
     scene, hs, altOf, port, t: 0, phase: null, phaseT: 0, launchT: 0, sceneClock: 0, rideFrom: 0, lastH: null, hud: null, hall: null, out: null, scenery: null,
-    showT: 0, arrived: false, topSeen: 0, closeT: 0, goT: 0, count: null, lastA: null,
+    showT: 0, arrived: false, topSeen: 0, closeT: 0, goT: 0, count: null, lastA: null, seekVisits: new Map(),
   };
 }
 
@@ -899,6 +899,38 @@ function satellite(T, solarMat) {
   return g;
 }
 
+// おぎもキューブ: 緑の立方体の小さな人工衛星。前（+z）の画面に ともくん、左右に太陽電池の羽。大きさ 1 m ほど
+function ogimoCube(kit, T) {
+  const { THREE } = kit;
+  const { GREEN, drawTomo } = kit.ogimo;
+  const g = new THREE.Group();
+  const body = T.std(GREEN.b, 0.45, 0.1, { emissive: '#1f4a12', emissiveIntensity: 0.5 });
+  const edge = T.std(GREEN.line, 0.5);
+  g.add(T.box(0.62, 0.62, 0.62, body));
+  for (const [x, y] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) g.add(T.box(0.05, 0.05, 0.66, edge, x * 0.31, y * 0.31, 0));
+  const screen = kit.canvasTexture(256, 256, (ctx) => {
+    ctx.fillStyle = '#0b1f14';
+    ctx.beginPath(); ctx.roundRect(8, 8, 240, 240, 28); ctx.fill();
+    ctx.strokeStyle = GREEN.a;
+    ctx.lineWidth = 6;
+    ctx.stroke();
+    drawTomo(ctx, 128, 222, 104, 180, { wave: 0.25 });
+  });
+  g.add(T.mesh(new THREE.PlaneGeometry(0.5, 0.5), new THREE.MeshBasicMaterial({ map: screen }), 0, 0, 0.312));
+  const cell = T.std('#2a4fb0', 0.3, 0.3, { emissive: '#14307a' });
+  const wings = [-1, 1].map((d) => {
+    const w = new THREE.Group();
+    w.add(T.box(0.3, 0.04, 0.04, T.std(C.trim, 0.3, 0.5), d * 0.15, 0, 0), T.box(0.9, 0.5, 0.025, cell, d * 0.75, 0, 0));
+    for (const x of [-0.3, 0, 0.3]) w.add(T.box(0.015, 0.5, 0.03, T.std('#e8c860', 0.4, 0.6), d * (0.75 + x), 0, 0));
+    w.position.x = d * 0.31;
+    g.add(w);
+    return w;
+  });
+  const lamp = T.sph(0.04, T.glow('#ff5a4a'), 0.2, 0.52, 0, 6);
+  g.add(T.cyl(0.012, 0.012, 0.22, T.std(C.trim, 0.3, 0.5), 0.2, 0.41, 0, 5), lamp);
+  return { group: g, wings, lamp };
+}
+
 // 遠くの山並み（前方の半円）。2,000 m あたりで頂が目の高さに来る
 function mountains(kit, T) {
   const { THREE } = kit;
@@ -994,6 +1026,18 @@ function buildGround(kit, T, tex) {
   rk.group.position.set(-62, 1.3, -92);
   const gt = gantry(T);
   gt.position.set(-70.5, 1.3, -96);
+  // 発射台のてっぺんに「おぎもてっく」の看板（かごの方へ向ける）
+  const logo = kit.canvasTexture(512, 256, (ctx) => {
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.roundRect(6, 6, 500, 244, 30); ctx.fill();
+    kit.ogimo.drawOgimoLogo(ctx, 256, 214, 190, { sub: 'おぎもてっく' });
+  });
+  const board = new THREE.Group();
+  // 遠くは farSquash で奥行きが縮むので、絵の板は箱から大きめに離す（近いとちらつく）
+  board.add(T.box(8.4, 4.4, 0.3, T.std('#e8463c', 0.6), 0, 0, -0.5), T.mesh(new THREE.PlaneGeometry(8, 4), new THREE.MeshBasicMaterial({ map: logo }), 0, 0, 0.3));
+  board.position.set(0, 23.4, 1.9);
+  board.rotation.y = 0.63;
+  gt.add(board);
   const rk2 = rocket(T);
   rk2.group.position.set(120, 1, -420);
   rk2.group.scale.setScalar(1.5);
@@ -1498,6 +1542,12 @@ function buildOutside(kit, scene) {
   fog.renderOrder = -5;
   fog.visible = false;
   near.add(fog);
+  // えいせい通りを走りぬける間、おぎもキューブが奥のガラスの外をななめに横切る。
+  // 高度の差で位置を決める（世界に置くと一瞬で通りすぎて見えないため）
+  const cube = ogimoCube(kit, T);
+  cube.group.scale.setScalar(1.3);
+  cube.group.visible = false;
+  near.add(cube.group);
   group.add(near);
   farTree(group);
 
@@ -1536,6 +1586,13 @@ function buildOutside(kit, scene) {
       // 飛行機と衛星は左右へ行き来する（どの時刻に来ても1つは近くに見える）
       if (jets.visible) jetList.forEach((j) => { j.position.x = ((j.userData.x0 + L.t * 60 * j.userData.v + 1200) % 2400) - 1200; });
       if (sats.visible) satList.forEach((s) => { s.position.x = ((s.userData.x0 + L.t * 6 * s.userData.v + 180) % 360) - 180; s.rotation.y = L.t * 0.1; });
+      const lk = Math.log(A / SAT_ALT);
+      cube.group.visible = state.phase === 'riding' && Math.abs(lk) < 1.4;
+      if (cube.group.visible) {
+        cube.group.position.set(3.2 * lk + Math.sin(L.t * 0.5) * 0.4, 1.3 - 4.2 * lk, -8.5);
+        cube.group.rotation.set(Math.sin(L.t * 0.4) * 0.15, Math.sin(L.t * 0.3) * 0.35, Math.sin(L.t * 0.5) * 0.12);
+        cube.lamp.visible = (L.t * 1.5) % 1 < 0.5;
+      }
       return A;
     },
   };
@@ -1963,6 +2020,10 @@ function buildCar(kit, scene, maker) {
   buttonGroup.position.x = buttonX;
   panel.add(buttonGroup);
   group.add(panel);
+  const plate = kit.ogimo.nameplate(Math.min(0.34, panelW * 0.85));
+  plate.rotation.y = Math.PI;
+  plate.position.set(panelX, 0.5, zw - 0.002);
+  group.add(plate);
 
   const hud = makeHud(kit, scene);
   const screen = T.quad(panelW, panelW / 2, new THREE.MeshBasicMaterial({ map: hud.tex }), -panelX, 1.5, zw - 0.002, '-z');
@@ -2086,6 +2147,12 @@ function terminalProps(kit, T, g) {
   model.scale.setScalar(0.045);
   model.position.set(2.0, 0.72, 5.7);
   g.add(T.cyl(0.32, 0.38, 0.75, T.std('#f6f7f9', 0.4, 0.1), 2.0, 0.375, 5.7, 18), model);
+  const logo = kit.canvasTexture(256, 128, (ctx) => {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, 256, 128);
+    kit.ogimo.drawOgimoLogo(ctx, 128, 116, 100, { sub: 'おぎもてっく' });
+  });
+  g.add(T.quad(0.34, 0.17, new THREE.MeshBasicMaterial({ map: logo }), 2.0, 0.42, 5.7 - 0.37, '-z'));
   // おそうじロボット
   const bot = new THREE.Group();
   const face = T.quad(0.26, 0.15, T.std('#0f2038', 0.2, 0.3), 0, 0.52, 0.215, '+z');
@@ -3064,6 +3131,176 @@ function stopProps(kit, T, g, floor) {
   return stop.room(kit, T, g);
 }
 
+// ───── おぎもてっく の遊び心（ともくん さがし・オカン・おぎもキューブ・とものて） ─────
+
+// ともくん の隠れ場所 [x, y, z, 大きさ]。いすや鉢のうしろから扉の方へ顔を出す。
+// 乗り場（z = 3）からも、かごの中から扉ごしにも見えるよう、部屋の奥の半分（z > 5.4）に置く。
+// 1階は手前の台（地球儀・ロケット模型）の陰に入らないよう、窓ぎわのヤシの内側
+const SEEK_SPOTS = {
+  terminal: [[1.2, 0, 7.6, 0.75], [-1.85, 0, 7.65, 0.8], [-1.2, 0, 7.6, 0.75], [1.85, 0, 7.65, 0.8]],
+  skyport: [[1.72, 0, 7.4, 0.7], [-2.0, 0, 7.1, 0.6], [2.7, 0, 6.6, 0.7], [-0.9, 0, 7.7, 0.55]],
+  stop: [[-1.5, 0, 7.45, 0.95], [HX + 0.45, 0, HZ + 0.7, 0.55], [1.5, 0, 7.45, 0.95], [2.6, 0, 6.6, 0.6]],
+  // 100階は宇宙なので、ヘルメットをかぶって宙に浮く（浮かぶおもちゃと重ならない所）
+  station: [[0.3, 1.2, 6.0], [-1.5, 1.5, 7.2], [0.9, 0.7, 6.6], [-0.4, 2.0, 7.4]],
+};
+
+// 階は来るたびに作り直されるので、来た回数だけ候補をずらして、前と同じ場所にならないようにする
+function seekSpots(floor, list) {
+  const n = live ? live.seekVisits.get(floor.n) ?? 0 : 0;
+  live?.seekVisits.set(floor.n, n + 1);
+  return list.map((_, i) => list[(i + n) % list.length]);
+}
+
+// 100階の ともくん さがし。宇宙服のヘルメット（透明な丸）をかぶって、ふわふわ浮いている
+function floatingTomo(kit, T, g, spots) {
+  const { THREE } = kit;
+  const tex = kit.canvasTexture(128, 128, () => {});
+  const ctx = tex.image.getContext('2d');
+  let frame = null;
+  const draw = (waveF, blink) => {
+    const key = `${waveF}/${blink}`;
+    if (key === frame) return;
+    frame = key;
+    ctx.clearRect(0, 0, 128, 128);
+    kit.ogimo.drawTomo(ctx, 64, 120, 66, 110, { wave: waveF, blink });
+    tex.needsUpdate = true;
+  };
+  draw(0.25, false);
+  const H = 0.6;
+  const body = T.mesh(new THREE.PlaneGeometry(H, H), new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.4, side: THREE.DoubleSide }));
+  body.rotation.y = Math.PI;
+  // 絵の頭の中心は板の中心から 0.164 H 上、半径 0.26 H
+  const hy = H * 0.164;
+  const helmet = T.sph(H * 0.34, T.glass('#d6f6ff', 0.2), 0, hy, 0, 20);
+  helmet.renderOrder = 2;
+  const shine = T.sph(H * 0.045, T.add('#ffffff', 0.85), H * 0.12, hy + H * 0.16, -H * 0.27, 6);
+  shine.renderOrder = 3;
+  const collar = T.mesh(new THREE.TorusGeometry(H * 0.28, H * 0.035, 6, 24), T.std('#f6f7f9', 0.4, 0.1), 0, hy - H * 0.3, 0);
+  collar.rotation.x = Math.PI / 2;
+  const who = new THREE.Group();
+  who.add(body, helmet, shine, collar);
+  who.visible = false;
+  g.add(who);
+  let wasOpen = false;
+  let k = -1;
+  let ms = 0;
+  return (S) => {
+    const open = S.state.doorF > 0.5;
+    if (open && !wasOpen) {
+      k++;
+      who.visible = true;
+      ms = 0;
+    }
+    wasOpen = open;
+    if (k < 0) return;
+    const [x, y, z] = spots[k % spots.length];
+    const { t } = S;
+    ms += S.dt * 1000;
+    who.scale.setScalar(Math.max(0.001, easeOut(ms / 700)));
+    who.position.set(x + Math.sin(t * 0.5 + k) * 0.08, y + Math.sin(t * 0.9 + k) * 0.1, z + Math.cos(t * 0.4) * 0.06);
+    who.rotation.set(0, Math.sin(t * 0.35) * 0.3, Math.sin(t * 0.6 + k) * 0.18);
+    const cyc = Math.floor(ms / 160) % 24;
+    draw(cyc >= 22 ? 0 : (cyc % 4) / 4 + 0.125, cyc >= 22);
+  };
+}
+
+// 100階: 窓の前に浮かぶオカン。扉が開くと手を上げてふり「やったー!!」
+function cheeringOkan(kit, T, g) {
+  const { THREE } = kit;
+  const okan = kit.ogimo.okanStandee(1.15);
+  okan.rotation.y = Math.PI;
+  okan.userData.setArms(0);
+  // 線画の文字は暗い宇宙に溶けるので、ふきだしの下地を敷く（板の裏側 = 窓の側）
+  const bubble = T.mesh(new THREE.CircleGeometry(1, 32), T.glow(kit.ogimo.GREEN.cream), 0.01, 1.067, -0.01);
+  bubble.scale.set(0.37, 0.075, 1);
+  okan.add(bubble);
+  g.add(okan);
+  return (S) => {
+    const { t, u } = S;
+    okan.position.set(1.65 + Math.sin(t * 0.3) * 0.06, 0.25 + Math.sin(t * 0.8) * 0.08, 7.3);
+    okan.rotation.z = Math.sin(t * 0.5) * 0.06;
+    const cheer = S.state.doorF > 0.3 || (u > 0 && u % 9 < 1.6);
+    okan.userData.setArms(cheer ? 0.9 + 0.1 * Math.sin(t * 7) : 0);
+    bubble.visible = cheer;
+  };
+}
+
+// 100階: 窓の外に白いロボットの手（とものて）が下からのびてきて、手をふり、グーパーする
+function robotHand(kit, T, g) {
+  const { THREE } = kit;
+  const white = T.std('#f7f8fa', 0.35, 0.1);
+  const joint = T.std('#c9cfdd', 0.35, 0.4);
+  const green = T.std(kit.ogimo.GREEN.b, 0.5, 0.1, { emissive: '#1f4a12', emissiveIntensity: 0.4 });
+  const arm = new THREE.Group();
+  arm.add(T.cyl(0.13, 0.15, 3, white, 0, -1.6, 0, 14), T.cyl(0.155, 0.155, 0.12, green, 0, -0.3, 0, 14), T.sph(0.14, joint, 0, 0, 0, 12));
+  const hand = new THREE.Group();
+  hand.add(T.box(0.36, 0.38, 0.12, white, 0, 0.27, 0), T.box(0.2, 0.08, 0.125, green, 0, 0.2, 0));
+  const fingers = [-0.135, -0.045, 0.045, 0.135].map((x, i) => {
+    const len = [0.19, 0.23, 0.24, 0.2][i];
+    const f1 = new THREE.Group();
+    const f2 = new THREE.Group();
+    f1.position.set(x, 0.46, 0);
+    f2.position.y = len;
+    f1.add(T.sph(0.042, joint, 0, 0, 0, 8), T.box(0.075, len, 0.085, white, 0, len / 2, 0), f2);
+    f2.add(T.sph(0.04, joint, 0, 0, 0, 8), T.box(0.07, len * 0.8, 0.08, white, 0, len * 0.4, 0));
+    hand.add(f1);
+    return [f1, f2];
+  });
+  const thumb = new THREE.Group();
+  thumb.add(T.sph(0.045, joint, 0, 0, 0, 8), T.box(0.08, 0.2, 0.09, white, 0, 0.1, 0));
+  thumb.position.set(0.2, 0.16, 0);
+  hand.add(thumb);
+  arm.add(hand);
+  arm.scale.setScalar(1.4);
+  arm.rotation.z = 0.1;
+  g.add(arm);
+  return (S) => {
+    const { u, t } = S;
+    const up = u < 0 ? 0 : easeOut((u - 1.8) / 1.4);
+    // 乗り場からは窓の縦の枠（x = -1.5）、かごからは地球のホログラムの陰に入らない所
+    arm.position.set(-1.05, -1.9 + 2.65 * up + Math.sin(t * 0.7) * 0.04, 9.8);
+    const w = u < 10 ? u - 3.2 : (u - 10) % 12;
+    const waving = u > 3.2 && w < 4;
+    hand.rotation.z = waving ? Math.sin(t * 7) * 0.4 : Math.sin(t * 0.8) * 0.05;
+    // 手をふったあとに、グーパーを2回
+    const c = !waving && w > 4 && w < 5.6 ? Math.abs(Math.sin(((w - 4) / 0.8) * Math.PI)) : 0.12;
+    for (const [f1, f2] of fingers) {
+      f1.rotation.x = -1.3 * c;
+      f2.rotation.x = -1.4 * c;
+    }
+    thumb.rotation.set(-0.9 * c, 0, -0.7 + 0.5 * c);
+    chirp(S, 3.3, [1318.5, 1568, 1318.5], { gap: 0.14, dur: 0.18, peak: 0.016 });
+  };
+}
+
+// 80階: おぎもキューブが窓の外をふわふわ行き来する（止まっている間も見える）
+function cubeVisitor(kit, T, g) {
+  const cube = ogimoCube(kit, T);
+  cube.group.scale.setScalar(1.1);
+  g.add(cube.group);
+  return (S) => {
+    const { t } = S;
+    cube.group.position.set(5.0 * Math.sin(t * 0.2), 2.6 + Math.sin(t * 0.55) * 0.12, 11 + Math.cos(t * 0.2) * 1.0);
+    // 画面（+z）をかごの方へ向けて、ゆっくり首をふる
+    cube.group.rotation.set(Math.sin(t * 0.4) * 0.12, Math.PI + Math.sin(t * 0.3) * 0.4, Math.sin(t * 0.5) * 0.1);
+    cube.lamp.visible = (t * 1.5) % 1 < 0.5;
+  };
+}
+
+function ogimoExtras(kit, T, g, floor, type) {
+  const fns = [];
+  if (type === 'station') {
+    fns.push(floatingTomo(kit, T, g, seekSpots(floor, SEEK_SPOTS.station)), cheeringOkan(kit, T, g), robotHand(kit, T, g));
+  } else {
+    const spots = seekSpots(floor, SEEK_SPOTS[type]).map(([x, y, z, h]) => ({ x, y, z, h, ry: Math.PI }));
+    const seek = kit.ogimo.hideAndSeek(spots, { seed: floor.n * 37 + 11 });
+    g.add(seek.group);
+    fns.push((S) => seek.update(S.dt * 1000, S.state.doorF));
+  }
+  if (type === 'stop' && floor.scenery.icon === 'satellite') fns.push(cubeVisitor(kit, T, g));
+  return (S) => { for (const f of fns) f(S); };
+}
+
 const PROPS = { terminal: terminalProps, skyport: skyportProps, station: stationProps, stop: stopProps };
 const VISITORS = { skyport: airshipVisitor, station: stationVisitors, stop: (kit, T, g, floor) => stopOf(floor).visitor(kit, T, g) };
 
@@ -3078,10 +3315,12 @@ function buildScenery(kit, floor) {
   sceneryRoom(kit, T, g, floor, look);
   const room = PROPS[type](kit, T, g, floor);
   const visitor = VISITORS[type]?.(kit, T, g, floor);
+  const extras = ogimoExtras(kit, T, g, floor, type);
   if (live) {
     live.scenery = (S) => {
       room(S);
       visitor?.(S);
+      extras(S);
     };
     // 扉が開くまでは、作った時から数える（確認用の静止表示でも動きが見える）
     live.showT = 0;

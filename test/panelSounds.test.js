@@ -37,3 +37,8 @@ test('音源が無いときの読み上げの言葉は声の音だけにある',
   assert.equal(SPEECH.UPCH, undefined);
   assert.equal(SPEECH.GOUP, undefined);
 });
+
+test('SD カードに音源の無い柄（3 以上）は音源ファイルを読まない', () => {
+  assert.equal(tracksFor(3), null);
+  assert.ok(tracksFor(2));
+});

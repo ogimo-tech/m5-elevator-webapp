@@ -1,8 +1,9 @@
 // 階数表示（乗り場の扉の上・かご内）。canvas に描いてテクスチャにする。
 // 見え方はメーカー柄の indicator（背景色・文字色・矢印の動き）に合わせ、パネルの液晶と同じ雰囲気にする。
 import * as THREE from 'three';
+import { drawTomo } from './ogimo.js';
 
-const ARROW_PERIOD_MS = { grow: 1500, slide: 1000, dots: 3000 };
+const ARROW_PERIOD_MS = { grow: 1500, slide: 1000, dots: 3000, tomo: 1400 };
 
 export class Indicator {
   constructor(maker, { width = 256, height = 128 } = {}) {
@@ -57,6 +58,7 @@ export class Indicator {
       const up = this.state.dir === 'U';
       if (style.arrow === 'grow') this.drawGrow(box, up, phase);
       else if (style.arrow === 'slide') this.drawSlide(box, up, phase);
+      else if (style.arrow === 'tomo') this.drawTomoArrow(box, up, phase);
       else this.drawDots(box, up, phase);
     }
     this.texture.needsUpdate = true;
@@ -104,6 +106,23 @@ export class Indicator {
     else this.triangle(cx, top + triH, top, box.w / 2);
     ctx.fill();
     ctx.restore();
+  }
+
+  // おぎもてっく号: ともくんが進む向きへ少しずつ のぼりおりし（跳ねながら）、頭の先（足の先）に小さな三角
+  drawTomoArrow(box, up, phase) {
+    const { ctx } = this;
+    const cx = box.x + box.w / 2;
+    const th = box.h * 0.66;
+    const tw = th * 0.6;
+    const room = box.h * 0.86 - th;
+    const p = phase === null ? 0.5 : phase;
+    const bob = phase === null ? 0 : Math.abs(Math.sin(p * Math.PI * 4)) * box.h * 0.06;
+    const foot = box.y + box.h * 0.14 + th + room * (up ? 1 - p : p) - bob;
+    drawTomo(ctx, cx, foot, tw, th, {});
+    ctx.fillStyle = this.style.fg;
+    const ty = up ? box.y - box.h * 0.04 : box.y + box.h * 1.04;
+    this.triangle(cx, ty, ty + (up ? box.h * 0.14 : -box.h * 0.14), box.w * 0.18);
+    ctx.fill();
   }
 
   // 東芝風: 8×8 のドットの矢印が流れる（パネルの LED マトリクスと同じ形）

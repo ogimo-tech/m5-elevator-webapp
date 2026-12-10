@@ -20,15 +20,22 @@ export class PanelVoice {
     this.hasFiles = null; // null: 確かめ中 / true: 音源あり / false: 音源なし
     this.current = null;
     this.loadSeq = 0;
+    this.voice = null;
   }
 
-  async load(pattern) {
+  // voice: 柄ごとの合成チャイムと読み上げの言葉（makers の voice）。無ければ共通のもの
+  async load(pattern, voice = null) {
+    this.voice = voice;
     if (this.pattern === pattern && this.hasFiles !== null) return;
     const seq = ++this.loadSeq;
     this.pattern = pattern;
     this.hasFiles = null;
     this.buffers.clear();
     const tracks = tracksFor(pattern);
+    if (!tracks) {
+      this.hasFiles = false;
+      return;
+    }
     // 1つだけ先に確かめるのは、音源の無い公開版で「見つからない」をいくつも出さないため
     let found = false;
     try {
@@ -78,10 +85,10 @@ export class PanelVoice {
       src.connect(this.out);
       src.start();
       this.current = src;
-    } else if (CHIME_HZ[name]) {
-      this.chime(CHIME_HZ[name]);
-    } else if (SPEECH[name]) {
-      this.speak(SPEECH[name]);
+    } else if (this.voice?.chime?.[name] ?? CHIME_HZ[name]) {
+      this.chime(this.voice?.chime?.[name] ?? CHIME_HZ[name]);
+    } else if (this.voice?.speech?.[name] ?? SPEECH[name]) {
+      this.speak(this.voice?.speech?.[name] ?? SPEECH[name]);
     }
   }
 

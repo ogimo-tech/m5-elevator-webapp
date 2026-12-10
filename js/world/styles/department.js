@@ -935,6 +935,13 @@ export function buildCar(kit, scene, maker) {
   extra('非常', 0, -0.325, '#f0c02c', '#2a2218', `bold 46px ${SANS}`);
   for (let r = 0; r < 4; r++) for (let c = 0; c < 7; c++) T.disc(panel, 0.005, T.M('#2c2620'), (c - 3) * 0.02, -0.405 - r * 0.018, 0.002, 0, 8);
   T.text(panel, '定員 13名　900kg', PW * 0.8, 0.032, 0, -0.505, 0.003, { fg: '#4a3d28', ry: 0, tw: 384 });
+  // 操作盤の下の銘板
+  const plateW = 0.26;
+  T.box(g, plateW + 0.016, (plateW * 160) / 512 + 0.016, 0.006, brass, panelX, 0.6, CAR_WALL.inner - 0.003);
+  const plate = kit.ogimo.nameplate(plateW);
+  plate.position.set(panelX, 0.6, CAR_WALL.inner - 0.0072);
+  plate.rotation.y = Math.PI;
+  g.add(plate);
 
   // フロアガイド（扉に向かって左）。現在階のランプがつく
   live.lamps = guideBoard(T, scene, -panelX, 1.27, CAR_WALL.inner, g);
@@ -1258,8 +1265,10 @@ function poster(b, { bg, fg = '#ffffff', title, sub, art }) {
     ctx.fillStyle = fg;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `bold 56px ${SANS}`;
-    ctx.fillText(title, w / 2, 66, w - 36);
+    // 長い題は2行にする（1行のままだと横につぶれて読めない）
+    const lines = title.split('\n');
+    ctx.font = `bold ${lines.length > 1 ? 44 : 56}px ${SANS}`;
+    lines.forEach((ln, i) => ctx.fillText(ln, w / 2, lines.length > 1 ? 42 + i * 52 : 66, w - 36));
     ctx.font = `bold 40px ${SANS}`;
     ctx.fillText(sub, w / 2, 452, w - 36);
     ctx.font = `bold 22px ${SERIF}`;
@@ -1540,6 +1549,10 @@ function food(b) {
   easel(b, 2.6, 0.75, ['ほんじつの', 'おすすめ', 'メロンパン'], { ry: 0 });
   poster(b, { bg: '#c9762c', title: 'やきたてパン', sub: 'B1 食品うりば', art: ART.bread });
   hangSign(b);
+
+  ogimoPan(b, -1.6, 3.4);
+  // 林檎の箱・パンのかご・ケーキの陳列台
+  ogimoHide(b, [[-2.6, 0.64, 0.55, 0.32], [-2.05, 0.5, 6.32, 0.36], [1.4, 1.0, 11.85, 0.45]]);
 }
 
 // ── 1 化粧品・アクセサリー（正面玄関のある大きな吹き抜け） ──
@@ -1719,6 +1732,10 @@ function grand(b) {
   planter(b, -2.6, 0.55, 'flowers');
   planter(b, 2.6, 0.55, 'flowers');
   poster(b, { bg: '#c2412d', title: 'ようこそ', sub: 'ひだまり まつり', art: ART.sun });
+
+  tomoHand(b, -1.75, 3.7);
+  // 右の花の鉢・案内所
+  ogimoHide(b, [[2.64, 0.47, 0.55, 0.32], [-0.95, 1.05, 11.35, 0.4]]);
 }
 
 // ── 2 婦人服 ──
@@ -2166,8 +2183,21 @@ function kids(b) {
     if (hit(show, dt, 0.2)) s?.sfx?.melody([587.3, 587.3, 587.3, 1174.7], { gap: 0.5, dur: 0.22, peak: 0.03 });
     if (hit(show, dt, 1.75)) s?.sfx?.melody([392, 523.3, 659.3, 784, 1046.5, 1318.5], { gap: 0.1, dur: 0.3, peak: 0.02, type: 'triangle' });
   });
-  poster(b, { bg: '#4aa8e0', title: 'おもちゃ まつり', sub: '4F こども', art: ART.bear });
+  poster(b, {
+    bg: '#4aa8e0',
+    title: 'おぎもてっく\nおもちゃ まつり',
+    sub: '4F こども',
+    art: (ctx, cx, cy) => {
+      ART.bear(ctx, cx - 30, cy);
+      b.kit.ogimo.drawTomo(ctx, cx + 104, cy + 128, 56, 104, { wave: 0.3 });
+    },
+  });
   hangSign(b, 6.2);
+
+  magicGacha(b, -1.55, 3.7);
+  ogimoCubes(b, 1.55, 3.7);
+  // プレゼントの箱・ボールのプール・つみきのお城・汽車のジオラマ
+  ogimoHide(b, [[-3.9, 0.71, 7.95, 0.4], [3.9, 0.3, 5.9, 0.38], [3.52, 0.34, 7.5, 0.3], [0.55, 0.72, 9.85, 0.32]]);
 }
 
 // ── 5 本・文房具 ──
@@ -2640,6 +2670,10 @@ function restaurant(b) {
   planter(b, 2.6, 0.55);
   poster(b, { bg: '#e8843a', title: 'お子さまランチ', sub: '7F レストラン', art: ART.lunch });
   hangSign(b);
+
+  okanCheer(b, 1.45, 5.0);
+  // パーラーのカウンター・右の植木鉢
+  ogimoHide(b, [[-0.6, 0.97, 12.0, 0.4], [2.68, 0.46, 0.55, 0.3]]);
 }
 
 // ── R 屋上ゆうえんち ──
@@ -2667,10 +2701,13 @@ function ferrisWheel(b, x, z) {
     const cab = T.grp(rotor, Math.cos(a) * R, Math.sin(a) * R, 0);
     T.cyl(cab, 0.025, 0.025, 0.84, '#8a8f98', 0, 0, 0, 8).rotation.x = Math.PI / 2;
     T.box(cab, 0.04, 0.3, 0.04, '#8a8f98', 0, -0.15, 0);
-    T.box(cab, 0.58, 0.44, 0.58, c, 0, -0.54, 0);
+    // 1つだけ ともくんの顔の緑のゴンドラ
+    const tomo = i === 3;
+    T.box(cab, 0.58, 0.44, 0.58, tomo ? b.kit.ogimo.GREEN.b : c, 0, -0.54, 0);
     T.box(cab, 0.64, 0.05, 0.64, '#fffaf0', 0, -0.3, 0);
     T.cone(cab, 0.46, 0.2, '#fffaf0', 0, -0.18, 0, 4).rotation.y = Math.PI / 4;
-    T.quad(cab, 0.42, 0.17, T.L('#dff1fb'), 0, -0.47, -0.292, Math.PI);
+    if (tomo) T.picture(cab, 0.5, 0.38, 160, 122, tomoFace(b.kit), 0, -0.54, -0.292);
+    else T.quad(cab, 0.42, 0.17, T.L('#dff1fb'), 0, -0.47, -0.292, Math.PI);
     return cab;
   });
   let sp = 0.14;
@@ -2991,6 +3028,380 @@ function rooftop(b) {
   planter(b, -2.6, 0.55, 'flowers');
   planter(b, 2.6, 0.55, 'flowers');
   poster(b, { bg: '#3f9ad8', title: 'かんらんしゃ', sub: '屋上ゆうえんち', art: ART.wheel });
+
+  ogimoGo(b, 0, 13, 3.1);
+  // 左の花だん・風船の屋台・しゃぼん玉の機械・観覧車の台
+  ogimoHide(b, [[-1.85, 0.37, 4.3, 0.38], [3.35, 0.99, 7.85, 0.4], [1.4, 0.76, 4.6, 0.3], [1.65, 0.18, 12.4, 0.45]]);
+}
+
+// ───── おぎもてっく の遊び心 ─────
+
+// ともくん さがしの順番の種。景色は来るたびに作り直すので、同じ順にならないよう作るごとに変える
+let hideRound = 0;
+
+// spots: [x, y, z, 高さ]。扉が開くたびに どれか1か所から ともくんが顔を出す
+function ogimoHide(b, spots) {
+  hideRound += 1;
+  const hs = b.kit.ogimo.hideAndSeek(spots.map(([x, y, z, h]) => ({ x, y, z, h, ry: Math.PI })), { seed: ((hideRound * 2654435761) % 2147483646) + 1 });
+  b.g.add(hs.group);
+  b.anims.push((t, dt, show, s) => hs.update(dt * 1000, s?.doorF ?? 0));
+}
+
+// 置いた物の正面（-z）を、かごの中から見る人の方へ少し向ける
+const faceIn = (x) => (x < 0 ? -0.33 : 0.33);
+
+// ともくんの顔（緑の地に目と口）。ゴンドラの窓・おぎも号の顔に使う
+function tomoFace(kit) {
+  const G = kit.ogimo.GREEN;
+  return (ctx, w, h) => {
+    const gr = ctx.createLinearGradient(0, 0, w, h);
+    gr.addColorStop(0, G.a);
+    gr.addColorStop(0.55, G.b);
+    gr.addColorStop(1, G.c);
+    ctx.fillStyle = gr;
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = G.line;
+    for (const s of [-1, 1]) {
+      ctx.beginPath();
+      ctx.ellipse(w / 2 + s * w * 0.17, h * 0.4, w * 0.045, h * 0.09, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(255,150,150,0.6)';
+    for (const s of [-1, 1]) {
+      ctx.beginPath();
+      ctx.ellipse(w / 2 + s * w * 0.3, h * 0.6, w * 0.06, h * 0.05, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.strokeStyle = G.line;
+    ctx.lineWidth = w * 0.035;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(w / 2, h * 0.52, w * 0.12, Math.PI * 0.15, Math.PI * 0.85);
+    ctx.stroke();
+  };
+}
+
+// B1 おぎもパン（ともくんの顔の焼き印つき メロンパン）と ポップ
+function ogimoPan(b, x, z) {
+  const { T, g, kit } = b;
+  const { THREE } = T;
+  const t = roundTable(b, g, x, z, 0.45, 0.7, '#fff3dc');
+  t.rotation.y = faceIn(x);
+  const tray = T.grp(t, 0, 0.75, -0.05);
+  tray.rotation.x = -0.5;
+  T.box(tray, 0.72, 0.03, 0.44, '#dba556', 0, 0, 0);
+  T.box(tray, 0.66, 0.01, 0.38, '#fffaf0', 0, 0.018, 0);
+  const brand = new THREE.MeshBasicMaterial({
+    map: kit.canvasTexture(128, 128, (ctx) => {
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(40, 112);
+      ctx.lineTo(40, 46);
+      ctx.arc(64, 46, 24, Math.PI, 0);
+      ctx.lineTo(88, 112);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(160,88,30,0.55)';
+      ctx.fill();
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = '#7a3e14';
+      ctx.stroke();
+      ctx.fillStyle = '#5a2a0c';
+      for (const s of [-1, 1]) {
+        ctx.beginPath();
+        ctx.ellipse(64 + s * 9, 52, 3.5, 5, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#5a2a0c';
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(64, 58, 8, Math.PI * 0.15, Math.PI * 0.85);
+      ctx.stroke();
+    }),
+    transparent: true,
+    depthWrite: false,
+  });
+  const brandGeo = new THREE.PlaneGeometry(0.15, 0.15);
+  for (const [bx, bz] of [[-0.22, -0.07], [0, -0.07], [0.22, -0.07], [-0.11, 0.11], [0.11, 0.11]]) {
+    T.sph(tray, 0.1, '#e9c46a', bx, 0.075, bz, 1.12, 0.62, 1.12);
+    const mark = new THREE.Mesh(brandGeo, brand);
+    // 絵の上が奥（+z）に向くよう、板の中で半回転させてから寝かせる
+    mark.rotation.set(-Math.PI / 2, 0, Math.PI);
+    mark.position.set(bx, 0.14, bz);
+    tray.add(mark);
+  }
+  T.box(t, 0.02, 0.4, 0.02, '#8a5a34', 0, 0.92, 0.3);
+  T.picture(t, 0.5, 0.36, 320, 230, (ctx, w, h) => {
+    ctx.fillStyle = '#fff6e0';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#86e33a';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(5, 5, w - 10, h - 10);
+    kit.ogimo.drawTomo(ctx, 62, 196, 58, 108, { wave: 0.3 });
+    ctx.fillStyle = '#6b3d1e';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `bold 52px ${SANS}`;
+    ctx.fillText('おぎもパン', 196, 72, 210);
+    ctx.font = `bold 26px ${SANS}`;
+    ctx.fillText('ともくんの', 196, 136, 200);
+    ctx.fillText('メロンパン', 196, 172, 200);
+  }, 0, 1.18, 0.29);
+}
+
+// 1F ロボットの手「とものて」。ふだんは手をふり、ときどき じゃんけん（グー・チョキ・パー）をする
+function tomoHand(b, x, z) {
+  const { T, g, kit } = b;
+  const p = T.grp(g, x, 0, z);
+  p.rotation.y = faceIn(x);
+  const white = T.M('#f6f8fa', { roughness: 0.35 });
+  const joint = T.M('#8f99a6', { roughness: 0.4, metalness: 0.3 });
+  const green = kit.ogimo.GREEN.b;
+  T.box(p, 0.56, 0.82, 0.42, '#ffffff', 0, 0.41, 0);
+  T.box(p, 0.6, 0.04, 0.46, green, 0, 0.84, 0);
+  T.box(p, 0.564, 0.06, 0.424, green, 0, 0.08, 0);
+  T.text(p, 'とものて', 0.46, 0.13, 0, 0.6, -0.212, { fg: '#2f6b3d', tw: 512 });
+  T.text(p, 'おぎもてっく の ロボットの て', 0.5, 0.05, 0, 0.45, -0.212, { fg: '#555555', tw: 768 });
+  T.cyl(p, 0.1, 0.12, 0.1, joint, 0, 0.91, 0, 20);
+  const wrist = T.grp(p, 0, 0.96, 0);
+  const hand = T.grp(wrist, 0, 0, 0);
+  hand.scale.setScalar(1.25);
+  T.cyl(hand, 0.055, 0.065, 0.16, white, 0, 0.08, 0, 16);
+  T.sph(hand, 0.06, joint, 0, 0.17, 0);
+  T.box(hand, 0.19, 0.19, 0.065, white, 0, 0.29, 0);
+  // 指は2つの関節で曲がる。手のひらは -z（見る人の方）
+  const finger = (parent, r, l1, l2) => {
+    T.sph(parent, r * 1.15, joint, 0, 0, 0);
+    T.cyl(parent, r, r, l1, white, 0, l1 / 2, 0, 10);
+    const s2 = T.grp(parent, 0, l1, 0);
+    T.sph(s2, r * 1.05, joint, 0, 0, 0);
+    T.cyl(s2, r * 0.95, r * 0.85, l2, white, 0, l2 / 2, 0, 10);
+    T.sph(s2, r * 0.88, white, 0, l2, 0);
+    return s2;
+  };
+  const thumb = T.grp(hand, -0.095, 0.24, -0.005);
+  const fingers = [{ s1: thumb, s2: finger(thumb, 0.021, 0.07, 0.055), c: 0 }];
+  for (const [fx, l1, l2] of [[-0.07, 0.07, 0.06], [-0.023, 0.08, 0.065], [0.023, 0.075, 0.06], [0.07, 0.06, 0.05]]) {
+    const s1 = T.grp(hand, fx, 0.385, 0);
+    fingers.push({ s1, s2: finger(s1, 0.019, l1, l2), c: 0 });
+  }
+  // 親指・人さし指・中指・くすり指・小指の曲げ具合
+  const POSES = [[1, 1, 1, 1, 1], [1, 0, 0, 1, 1], [0, 0, 0, 0, 0]];
+  const say = ['じゃん けん', 'グー!', 'チョキ!', 'パー!'].map((str) => {
+    const m = T.text(p, str, 0.5, 0.14, 0, 1.86, 0, { fg: '#2f6b3d', bg: '#ffffff', tw: 512 });
+    m.visible = false;
+    return m;
+  });
+  b.anims.push((t, dt, show, s) => {
+    let pose = POSES[2];
+    let wave = 0.12;
+    let bob = 0;
+    let shown = -1;
+    if (show >= 0) {
+      // 9秒ごとに「手をふる → じゃんけん → 出した手を見せる → ひと休み」
+      const u = (show - 0.3) % 9;
+      const round = Math.floor((show - 0.3) / 9);
+      if (u < 3.2) wave = 0.45;
+      else if (u < 4.6) {
+        pose = POSES[0];
+        wave = 0;
+        bob = Math.abs(Math.sin(((u - 3.2) / 0.7) * Math.PI));
+        shown = 0;
+      } else if (u < 7) {
+        const k = (round * 2 + visitOf(s, 3)) % 3;
+        pose = POSES[k];
+        wave = 0;
+        shown = k + 1;
+      }
+      if (show >= 0.3) {
+        if (hit(u, dt, 3.2) || hit(u, dt, 3.9)) s?.sfx?.melody([587.3], { dur: 0.16, peak: 0.025, type: 'triangle' });
+        if (hit(u, dt, 4.6)) s?.sfx?.melody([784, 1174.7], { gap: 0.08, dur: 0.3, peak: 0.03, type: 'triangle' });
+      }
+    }
+    wrist.rotation.z = Math.sin(t * 7) * wave;
+    wrist.position.y = 0.96 + bob * 0.07;
+    const f = Math.min(1, dt * 12);
+    fingers.forEach((fg, i) => {
+      fg.c += (pose[i] - fg.c) * f;
+      if (i === 0) {
+        fg.s1.rotation.set(-fg.c * 0.5, 0, 0.75 - fg.c * 0.95);
+        fg.s2.rotation.x = -fg.c * 1.1;
+      } else {
+        fg.s1.rotation.x = -fg.c * 1.5;
+        fg.s2.rotation.x = -fg.c * 1.6;
+      }
+    });
+    say.forEach((m, i) => (m.visible = i === shown));
+  });
+}
+
+// 4F まほうの ガチャ。扉が開くと ハンドルが ひとりでに回り、カプセルが ころんと出て、中から ともくんが ぴょこっと出る
+function magicGacha(b, x, z) {
+  const { T, g, kit } = b;
+  const { THREE } = T;
+  const p = T.grp(g, x, 0, z);
+  p.rotation.y = faceIn(x);
+  const red = '#e8504a';
+  T.box(p, 0.56, 0.62, 0.5, red, 0, 0.31, 0);
+  T.box(p, 0.6, 0.04, 0.54, '#fffaf0', 0, 0.64, 0);
+  T.text(p, 'まほうの ガチャ', 0.5, 0.1, 0, 0.55, -0.252, { fg: '#ffffff', bg: '#c2412d', tw: 512 });
+  T.disc(p, 0.085, T.M('#d9dde2', { metalness: 0.4, roughness: 0.35 }), 0, 0.37, -0.252, Math.PI);
+  const handle = T.grp(p, 0, 0.37, -0.262);
+  T.box(handle, 0.15, 0.035, 0.025, '#f6c443', 0, 0, 0);
+  T.sph(handle, 0.028, '#f6c443', 0.075, 0, -0.012);
+  T.quad(p, 0.2, 0.18, T.M('#2a2622'), 0, 0.14, -0.252, Math.PI);
+  // まるい ガラスの中に カプセル
+  T.cyl(p, 0.2, 0.24, 0.06, '#fffaf0', 0, 0.69, 0, 24);
+  const globe = T.grp(p, 0, 0.95, 0);
+  const mix = T.grp(globe, 0, 0, 0);
+  const rnd = kit.seededRandom(404);
+  const capCols = ['#e8504a', '#4aa8e0', '#f6c443', '#5fbf6a', '#f08db0', '#9b7be0', '#ff9a3a', '#ffffff'];
+  T.batch(mix, 'sph', Array.from({ length: 16 }, (_, i) => {
+    const a = rnd() * Math.PI * 2;
+    const r = Math.sqrt(rnd()) * 0.14;
+    return { x: Math.cos(a) * r, y: -0.19 + (i % 4) * 0.055 + rnd() * 0.02, z: Math.sin(a) * r, sx: 0.05, sy: 0.05, sz: 0.05, color: capCols[i % capCols.length] };
+  }));
+  T.sph(globe, 0.27, new THREE.MeshStandardMaterial({ color: '#eaf8ff', transparent: true, opacity: 0.25, roughness: 0.05, depthWrite: false }), 0, 0, 0);
+  T.cyl(p, 0.09, 0.15, 0.08, red, 0, 1.24, 0, 20);
+  T.sph(p, 0.05, '#f6c443', 0, 1.31, 0);
+  // 出てくるカプセル。ふたは後ろのちょうつがいで開く
+  const R = 0.08;
+  const capMat = new THREE.MeshStandardMaterial({ color: '#4aa8e0', roughness: 0.4, side: THREE.DoubleSide });
+  const cap = T.grp(p, 0, 0.15, -0.17);
+  cap.add(new THREE.Mesh(new THREE.SphereGeometry(R, 18, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), capMat));
+  T.tor(cap, R, 0.008, '#ffffff', 0, 0, 0).rotation.x = Math.PI / 2;
+  const lid = T.grp(cap, 0, 0, R);
+  const lidMesh = new THREE.Mesh(new THREE.SphereGeometry(R, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2), T.M('#fffaf0', { side: THREE.DoubleSide }));
+  lidMesh.position.z = -R;
+  lid.add(lidMesh);
+  const tomo = kit.ogimo.tomoFigure(0.24);
+  tomo.rotation.y = Math.PI;
+  tomo.scale.setScalar(0.001);
+  cap.add(tomo);
+  const sparkle = Array.from({ length: 6 }, () => T.sph(p, 0.018, T.L('#fff6a0'), 0, 0, 0));
+  const ROLL = Math.PI * 2 * R;
+  b.anims.push((t, dt, show, s) => {
+    if (hit(show, dt, 0)) capMat.color.set(capCols[visitOf(s, 5)]);
+    const turn = ramp(show, 0.5, 1.2);
+    handle.rotation.z = -Math.PI * 2 * ease(turn);
+    mix.rotation.z = turn > 0 && turn < 1 ? Math.sin(show * 16) * 0.12 : 0;
+    // ころん: ちょうど1回転ころがって止まる（止まったとき合わせ目が水平になる）
+    const roll = ease(ramp(show, 1.9, 0.9));
+    cap.position.z = -0.17 - ROLL * roll;
+    cap.position.y = R + (0.15 - R) * (1 - roll) + Math.abs(Math.sin(roll * Math.PI * 2)) * 0.05 * (1 - roll);
+    cap.rotation.x = -Math.PI * 2 * roll;
+    lid.rotation.x = 2.2 * ease(ramp(show, 3.1, 0.4));
+    const out = ramp(show, 3.3, 0.45);
+    tomo.scale.setScalar(Math.max(0.001, pop(out)));
+    tomo.position.y = -0.03 + (out >= 1 && show < 9 ? Math.abs(Math.sin((show - 3.75) * 6)) * 0.04 : 0);
+    const sp = show - 3.3;
+    sparkle.forEach((m, i) => {
+      m.visible = sp > 0 && sp < 2.5;
+      const a = i * 1.047 + sp * 2.4;
+      const r = 0.1 + sp * 0.06;
+      m.position.set(Math.cos(a) * r, R + 0.1 + sp * 0.12 + (i % 2) * 0.05, cap.position.z + Math.sin(a) * r);
+    });
+    if (hit(show, dt, 0.5)) s?.sfx?.melody([1568, 1568, 1568, 1568], { gap: 0.3, dur: 0.05, peak: 0.014, type: 'square' });
+    if (hit(show, dt, 1.9)) s?.sfx?.melody([784, 587.3, 523.3], { gap: 0.16, dur: 0.2, peak: 0.025, type: 'triangle' });
+    if (hit(show, dt, 3.3)) s?.sfx?.reward('sparkle');
+  });
+}
+
+// 4F 画面つきの 3cm の小さなキューブ 10色を、ひな段に並べる
+function ogimoCubes(b, x, z) {
+  const { T, g, kit } = b;
+  const { THREE } = T;
+  const p = T.grp(g, x, 0, z);
+  p.rotation.y = faceIn(x);
+  T.box(p, 0.62, 0.8, 0.4, '#fffaf0', 0, 0.4, 0);
+  T.box(p, 0.66, 0.03, 0.44, '#4aa8e0', 0, 0.815, 0);
+  T.box(p, 0.5, 0.05, 0.12, '#ffffff', 0, 0.855, 0.07);
+  T.text(p, 'おぎもキューブ', 0.52, 0.11, 0, 0.62, -0.202, { fg: '#2f6fd0', tw: 512 });
+  T.text(p, '10いろ', 0.26, 0.08, 0, 0.48, -0.202, { fg: '#e8504a', tw: 256 });
+  const COLS = ['#e8402a', '#f59ac2', '#ff9a2a', '#f6d23a', '#a8d84a', '#2fae5a', '#6cc8f0', '#2f62d0', '#26262a', '#f6f6f4'];
+  const S = 0.03;
+  const GAP = 0.08;
+  const rows = [[0.83, -0.08], [0.88, 0.07]];
+  const items = [];
+  rows.forEach(([y, rz], r) => {
+    const cols = COLS.slice(r * 5, r * 5 + 5);
+    // 見る人の左から順に並ぶよう、x は + から - へ
+    cols.forEach((c, j) => items.push({ x: (2 - j) * GAP, y: y + S / 2, z: rz, sx: S, sy: S, sz: S, color: c }));
+    // 5つの画面を1枚の透ける板にまとめて描く
+    const map = kit.canvasTexture(640, 36, (ctx) => {
+      cols.forEach((c, j) => {
+        const cx = j * 128 + 64;
+        ctx.fillStyle = '#0e1216';
+        ctx.beginPath();
+        ctx.roundRect(cx - 17, 1, 34, 34, 5);
+        ctx.fill();
+        const ink = c === '#26262a' ? '#ffffff' : c;
+        ctx.fillStyle = ink;
+        ctx.fillRect(cx - 9, 11, 4, 6);
+        ctx.fillRect(cx + 5, 11, 4, 6);
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(cx, 20, 7, Math.PI * 0.2, Math.PI * 0.8);
+        ctx.stroke();
+      });
+    });
+    const scr = new THREE.Mesh(new THREE.PlaneGeometry(5 * GAP, (36 / 128) * GAP), new THREE.MeshBasicMaterial({ map, transparent: true, alphaTest: 0.5 }));
+    scr.position.set(0, y + S / 2, rz - S / 2 - 0.001);
+    scr.rotation.y = Math.PI;
+    p.add(scr);
+  });
+  T.batch(p, 'box', items, { rough: 0.4 });
+}
+
+// 7F オカン。扉が開くと 手を上げてふり「やったー!!」と よろこぶ。前は +z なので半回転させて置く
+function okanCheer(b, x, z) {
+  const { T, g, kit } = b;
+  const ok = kit.ogimo.okanStandee(1.3);
+  ok.position.set(x, 0, z);
+  ok.rotation.y = Math.PI + faceIn(x) * 0.75;
+  g.add(ok);
+  T.box(g, 0.5, 0.04, 0.25, '#8a5a34', x, 0.02, z + 0.05);
+  ok.userData.setArms(0);
+  b.anims.push((t, dt, show, s) => {
+    const k = ease(ramp(show, 2.0, 0.35)) * (1 - ease(ramp(show, 14, 0.6)));
+    const on = k > 0.99;
+    // 手をふるのは 0.8〜1 の間を行き来させる
+    ok.userData.setArms(on ? 0.9 + 0.1 * Math.sin(t * 6) : k);
+    ok.position.y = on ? Math.abs(Math.sin(t * 3)) * 0.04 : 0;
+    if (hit(show, dt, 2.0)) s?.sfx?.melody([659.3, 784, 1046.5, 1318.5], { gap: 0.08, dur: 0.25, peak: 0.022, type: 'triangle' });
+  });
+}
+
+// R 屋上の 小さな電動の のりもの「おぎも号」。観覧車のまわりを くるくる走る
+function ogimoGo(b, cx, cz, r) {
+  const { T, g, kit } = b;
+  const G = kit.ogimo.GREEN;
+  for (const rr of [r - 0.4, r + 0.4]) T.tor(g, rr, 0.02, '#ffffff', cx, 0.006, cz).rotation.x = Math.PI / 2;
+  const pv = T.grp(g, cx, 0, cz);
+  const car = T.grp(pv, r, 0, 0);
+  T.box(car, 0.56, 0.24, 0.92, G.b, 0, 0.26, 0);
+  T.box(car, 0.5, 0.12, 0.3, G.b, 0, 0.42, -0.3);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) T.cyl(car, 0.1, 0.1, 0.06, '#2a2622', sx * 0.29, 0.1, sz * 0.3, 14).rotation.z = Math.PI / 2;
+  T.box(car, 0.46, 0.3, 0.06, '#fffaf0', 0, 0.52, 0.38);
+  T.cyl(car, 0.012, 0.012, 0.2, '#8a8f98', 0, 0.5, -0.1, 6).rotation.x = 0.6;
+  T.tor(car, 0.07, 0.012, '#2a2622', 0, 0.58, -0.15).rotation.x = -0.9;
+  T.picture(car, 0.5, 0.22, 200, 88, tomoFace(kit), 0, 0.27, -0.462);
+  for (const s of [-1, 1]) T.text(car, 'おぎも号', 0.6, 0.15, s * 0.282, 0.27, 0.06, { fg: '#ffffff', ry: (s * Math.PI) / 2, tw: 384 });
+  T.cyl(car, 0.008, 0.008, 0.6, '#f4f7fb', 0.2, 0.68, 0.4, 6);
+  T.box(car, 0.004, 0.12, 0.2, '#f6c443', 0.2, 0.92, 0.5);
+  const driver = kit.ogimo.tomoFigure(0.46);
+  driver.rotation.y = Math.PI;
+  driver.position.set(0, 0.3, 0.12);
+  car.add(driver);
+  let th = 0;
+  b.anims.push((t, dt, show, s) => {
+    th += dt * (show >= 0 && show < 40 ? 0.75 : 0.35);
+    pv.rotation.y = th;
+    car.position.y = Math.abs(Math.sin(t * 9)) * 0.012;
+    driver.rotation.z = Math.sin(t * 3) * 0.06;
+    if (hit(show, dt, 1.2)) s?.sfx?.melody([523.3, 659.3], { gap: 0.22, dur: 0.18, peak: 0.02, type: 'triangle' });
+  });
 }
 
 const SCENERY = { food, grand, ladies, mens, kids, books, living, restaurant, rooftop };

@@ -45,9 +45,12 @@ export function shouldGaze(spec, totalMs) {
   return totalMs >= (spec.minRideMs ?? 3 * spec.turnMs);
 }
 
-// 扉の方へ戻り始める時刻。止まってから settleMs 待つ（止まる前に振り向くと酔いやすい）
-export function gazeReturnAt(stopAtMs, spec) {
-  return stopAtMs + (spec.settleMs ?? 500);
+// 扉の方へ戻り始める時刻。止まってから settleMs 待つ（止まる前に振り向くと酔いやすい）。
+// holdMs があるスタイルは、短い移動でも向き切ってから holdMs 眺めるまで戻らない（その分、扉が開くのが遅れる）
+export function gazeReturnAt(stopAtMs, spec, gazeStartMs = 0) {
+  const settled = stopAtMs + (spec.settleMs ?? 500);
+  if (!spec.holdMs) return settled;
+  return Math.max(settled, gazeStartMs + spec.turnMs + spec.holdMs);
 }
 
 // 移動中に外を向くときの向き。π（扉向き）から gazeYaw へ turnMs で回り、returning になったら π へ戻る。

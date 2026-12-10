@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Indicator } from './indicator.js';
 
 export { THREE, Indicator };
+export * as ogimo from './ogimo.js';
 
 export const OPEN_H = 2.1;
 export const HALL_H = 2.6;
