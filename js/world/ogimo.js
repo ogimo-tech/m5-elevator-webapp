@@ -3,6 +3,7 @@
 //   ともくん: ロゴの「M」の中にいる、緑の縦長でまるい頭の にこにこ顔の子。家族で大小4人
 //   オカン:   線画の おかあさん。肩までの髪にヘアピン、> < の目、ほっぺ、両手を上げてよろこぶ
 import * as THREE from 'three';
+import { createOkan, hopLegs, mixPoses } from './okan.js';
 
 export const GREEN = { a: '#36e07c', b: '#86e33a', c: '#3fe0d6', line: '#1b1b1b', deep: '#36560f', pale: '#d8efbf', cream: '#fdf0e2' };
 const FONT = '"Yu Gothic UI", "Meiryo", "Hiragino Sans", sans-serif';
@@ -332,15 +333,14 @@ export function okanTexture({ size = 256, say = '', arms = 1, paper = false } = 
 
 // ───── 立体のオカン（models/okan.glb） ─────
 // 読めたら okanStandee は立体を出す。読めない（ファイルがない）ときは切り抜きのまま。
-// 関節は名前で探す: 腕は arm / 腕、首は head / neck / 頭 / 首、足は leg / 足。
-// アニメーションが入っていれば名前で使う: wave / ふる → 手をふる、idle / 待 → ふだん
+// 立体と動かす部品（okan.js）は、リポジトリの okan/ にある本体の写し
 const OKAN_URL = new URL('../../models/okan.glb', import.meta.url).href;
 let okanGltf = null;
 let okanClone = null;
 let okanLoading = null;
 
-// 腕を上げるときの回す軸と角度（ラジアン）。モデルの作りに合わせて直す
-export const OKAN_RIG = { armAxis: 'z', armUp: 2.5, headTilt: 0.12, hop: 0.07, hopHz: 1.6, kick: 0.3 };
+// 喜ぶときの腕・首の角度（ラジアン）と、跳ねる高さ（背の割合）・速さ・足の開き
+export const OKAN_RIG = { armUp: 2.5, headTilt: 0.12, hop: 0.07, hz: 1.6, kick: 0.3 };
 
 export function loadOkanModel(url = OKAN_URL) {
   okanLoading ??= Promise.all([import('../../vendor/GLTFLoader.js'), import('../../vendor/SkeletonUtils.js')])
@@ -365,108 +365,39 @@ export function loadOkanModel(url = OKAN_URL) {
   return okanLoading;
 }
 
-function findJoints(root) {
-  const arms = [];
-  let head = null;
-  const legs = [];
-  root.updateMatrixWorld(true);
-  root.traverse((o) => {
-    const n = o.name.toLowerCase();
-    if (/arm|腕/.test(n) && !/fore|hand|lower|前腕|手/.test(n)) arms.push(o);
-    else if (!head && /head|neck|頭|首/.test(n)) head = o;
-    else if (/leg|足/.test(n) && !/lower|foot|すね/.test(n)) legs.push(o);
-  });
-  const wx = (o) => new THREE.Vector3().setFromMatrixPosition(o.matrixWorld).x;
-  arms.sort((a, b) => wx(a) - wx(b));
-  legs.sort((a, b) => wx(a) - wx(b));
-  // 左右どちら側か（腕を上げる向き・足を出す順番に使う）
-  const side = (o) => Math.sign(wx(o)) || -1;
-  return { arms: arms.map((o) => ({ o, side: side(o) })), head, legs };
-}
-
+// setArms(0〜1): 両手を上げる。0.5 を超えるあいだは、ぴょんぴょん跳ねて足を交互に前後させる（止めるとなめらかに戻る）
 function okanModelBody(height) {
-  const body = okanClone(okanGltf.scene);
-  const box = new THREE.Box3().setFromObject(body);
-  const size = box.getSize(new THREE.Vector3());
-  const s = height / (size.y || 1);
-  body.scale.setScalar(s);
-  const c = box.getCenter(new THREE.Vector3());
-  body.position.set(-c.x * s, -box.min.y * s, -c.z * s);
-  const holder = new THREE.Group();
-  holder.add(body);
-  const j = findJoints(body);
-  const rest = (o) => o && { o, r: o.rotation.clone() };
-  const armRests = j.arms.map(({ o, side }) => ({ ...rest(o), side }));
-  const headRest = rest(j.head);
-  const legRests = j.legs.map(rest);
-  const baseY = body.position.y;
-
-  let mixer = null;
-  let waveAct = null;
-  let idleAct = null;
-  const clips = okanGltf.animations ?? [];
-  if (clips.length) {
-    mixer = new THREE.AnimationMixer(body);
-    const pick = (re) => clips.find((cl) => re.test(cl.name.toLowerCase()));
-    const w = pick(/wave|ふる|bye/);
-    const i = pick(/idle|待/);
-    if (w) waveAct = mixer.clipAction(w);
-    if (i) { idleAct = mixer.clipAction(i); idleAct.play(); }
-  }
-
-  // 喜ぶあいだは、ぴょんぴょん跳ねながら足を交互に前後させる。止めるときはなめらかに戻す
+  const okan = createOkan(okanClone(okanGltf.scene), { height });
+  let arms = 0;
   let cheer = 0;
   let target = 0;
   let clock = 0;
-  const hopH = height * OKAN_RIG.hop;
-  const step = (dt) => {
-    cheer += (target - cheer) * Math.min(1, dt * 8);
-    if (target) clock += dt;
-    const ph = clock * Math.PI * 2 * OKAN_RIG.hopHz;
-    body.position.y = baseY + cheer * hopH * Math.abs(Math.sin(ph));
-    legRests.forEach((l, k) => {
-      l.o.rotation.copy(l.r);
-      l.o.rotation.x += cheer * OKAN_RIG.kick * Math.sin(ph + (k ? Math.PI : 0));
-    });
-  };
+  const apply = () => okan.setPose(mixPoses(
+    { armR: { up: arms * OKAN_RIG.armUp }, armL: { up: arms * OKAN_RIG.armUp }, head: { tilt: arms * OKAN_RIG.headTilt } },
+    [hopLegs(clock, OKAN_RIG), cheer],
+  ));
   // スタイルの tick は経過時間を渡してこないので、描くたびに自分で時計を進める
   let last = performance.now();
   let hooked = false;
-  body.traverse((o) => {
+  okan.object.traverse((o) => {
     if (!o.isMesh || hooked) return;
     hooked = true;
     o.onBeforeRender = () => {
       const now = performance.now();
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
-      mixer?.update(dt);
-      if (!waveAct && (target || cheer > 0.001)) step(dt);
+      if (!target && cheer < 0.001) return;
+      cheer += (target - cheer) * Math.min(1, dt * 8);
+      if (target) clock += dt;
+      apply();
     };
   });
-
-  let waving = false;
   const setArms = (a) => {
-    if (waveAct) {
-      const on = a > 0.5;
-      if (on !== waving) {
-        waving = on;
-        if (on) waveAct.reset().fadeIn(0.2).play();
-        else waveAct.fadeOut(0.3);
-      }
-      return;
-    }
-    // 腕は両方とも外側へ上げる（左右で回す向きが逆）
-    for (const r of armRests) {
-      r.o.rotation.copy(r.r);
-      r.o.rotation[OKAN_RIG.armAxis] += r.side * a * OKAN_RIG.armUp;
-    }
-    if (headRest) {
-      headRest.o.rotation.copy(headRest.r);
-      headRest.o.rotation.z += a * OKAN_RIG.headTilt;
-    }
+    arms = a;
     target = a > 0.5 ? 1 : 0;
+    apply();
   };
-  return { holder, setArms };
+  return { holder: okan.object, setArms };
 }
 
 // 切り抜きの立て看板のオカン。足もとが原点、+z を向く。setArms(0〜1) で腕を上げ下げできる。
