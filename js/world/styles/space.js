@@ -3204,16 +3204,12 @@ function floatingTomo(kit, T, g, spots) {
   };
 }
 
-// 100階: 窓の前に浮かぶオカン。扉が開くと手を上げてふり「やったー!!」
+// 100階: 窓の前に浮かぶオカン。扉が開くと手を上げてふる
 function cheeringOkan(kit, T, g) {
   const { THREE } = kit;
   const okan = kit.ogimo.okanStandee(1.15);
   okan.rotation.y = Math.PI;
   okan.userData.setArms(0);
-  // 線画の文字は暗い宇宙に溶けるので、ふきだしの下地を敷く（板の裏側 = 窓の側）
-  const bubble = T.mesh(new THREE.CircleGeometry(1, 32), T.glow(kit.ogimo.GREEN.cream), 0.01, 1.067, -0.01);
-  bubble.scale.set(0.37, 0.075, 1);
-  okan.add(bubble);
   g.add(okan);
   return (S) => {
     const { t, u } = S;
@@ -3221,7 +3217,6 @@ function cheeringOkan(kit, T, g) {
     okan.rotation.z = Math.sin(t * 0.5) * 0.06;
     const cheer = S.state.doorF > 0.3 || (u > 0 && u % 9 < 1.6);
     okan.userData.setArms(cheer ? 0.9 + 0.1 * Math.sin(t * 7) : 0);
-    bubble.visible = cheer;
   };
 }
 

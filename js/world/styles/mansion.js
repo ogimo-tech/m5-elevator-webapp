@@ -2511,7 +2511,7 @@ function lounge(kit, floor, scene) {
   g.add(kit.box(0.9, 0.66, 0.02, brass, 1.95, 1.62, 0.056));
   for (const x of [-2.8, 2.8]) g.add(kit.box(0.09, 0.4, 0.06, glowMat(kit, '#ffe7b5'), x, 1.9, 0.09));
 
-  // てっぺんに着いて扉が開くと、片手を上げて手をふり「やったー!!」と喜ぶオカン。かごの中から扉ごしに見える所に立つ
+  // てっぺんに着いて扉が開くと、片手を上げて手をふって喜ぶオカン。かごの中から扉ごしに見える所に立つ
   const okan = kit.ogimo.okanStandee(1.3);
   okan.rotation.y = PI;
   okan.position.set(-0.6, 0, 6.0);

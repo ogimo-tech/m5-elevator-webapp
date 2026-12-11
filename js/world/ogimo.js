@@ -1,7 +1,7 @@
 // OGIMOテック開発室（おぎもてっく）の遊び心の共通部品。スタイルからは kit.ogimo で使う。
 // 絵はすべて canvas で描き起こす（外部の画像は使わない決まり）。
 //   ともくん: ロゴの「M」の中にいる、緑の縦長でまるい頭の にこにこ顔の子。家族で大小4人
-//   オカン:   線画の おかあさん。肩までの髪にヘアピン、> < の目、ほっぺ、両手を上げて「やったー!!」
+//   オカン:   線画の おかあさん。肩までの髪にヘアピン、> < の目、ほっぺ、両手を上げてよろこぶ
 import * as THREE from 'three';
 
 export const GREEN = { a: '#36e07c', b: '#86e33a', c: '#3fe0d6', line: '#1b1b1b', deep: '#36560f', pale: '#d8efbf', cream: '#fdf0e2' };
@@ -179,7 +179,7 @@ export function tomoFigure(height = 0.4, { color = '#5fe07a' } = {}) {
 
 // 線画のオカン（茶色の線・おかっぱ・にっこり閉じた目・ω の口・ほっぺ・「オカン」のエプロン）。
 // (cx, y) が足もと中央、h が全体の高さ。arms: 1 で片手を上げて手をふる、0 で下ろす。say があれば頭の上に文字
-export function drawOkan(ctx, cx, y, h, { say = 'やったー!!', arms = 1 } = {}) {
+export function drawOkan(ctx, cx, y, h, { say = '', arms = 1 } = {}) {
   const s = h / 100;
   const line = '#5b3b2b';
   const white = '#ffffff';
@@ -319,7 +319,7 @@ export function drawOkan(ctx, cx, y, h, { say = 'やったー!!', arms = 1 } = {
   ctx.restore();
 }
 
-export function okanTexture({ size = 256, say = 'やったー!!', arms = 1, paper = false } = {}) {
+export function okanTexture({ size = 256, say = '', arms = 1, paper = false } = {}) {
   const c = makeCanvas(size, size);
   const ctx = c.getContext('2d');
   if (paper) {
@@ -330,8 +330,167 @@ export function okanTexture({ size = 256, say = 'やったー!!', arms = 1, pape
   return tex(c);
 }
 
-// 切り抜きの立て看板のオカン。足もとが原点、+z を向く。setArms(0〜1) で腕を上げ下げできる
-export function okanStandee(height = 1.2, { say = 'やったー!!' } = {}) {
+// ───── 立体のオカン（models/okan.glb） ─────
+// 読めたら okanStandee は立体を出す。読めない（ファイルがない）ときは切り抜きのまま。
+// 関節は名前で探す: 腕は arm / 腕、首は head / neck / 頭 / 首、足は leg / 足。
+// アニメーションが入っていれば名前で使う: wave / ふる → 手をふる、idle / 待 → ふだん
+const OKAN_URL = new URL('../../models/okan.glb', import.meta.url).href;
+let okanGltf = null;
+let okanClone = null;
+let okanLoading = null;
+
+// 腕を上げるときの回す軸と角度（ラジアン）。モデルの作りに合わせて直す
+export const OKAN_RIG = { armAxis: 'z', armUp: 2.5, headTilt: 0.12, hop: 0.07, hopHz: 1.6, kick: 0.3 };
+
+export function loadOkanModel(url = OKAN_URL) {
+  okanLoading ??= Promise.all([import('../../vendor/GLTFLoader.js'), import('../../vendor/SkeletonUtils.js')])
+    .then(([{ GLTFLoader }, SU]) => {
+      okanClone = SU.clone;
+      return new GLTFLoader().loadAsync(url);
+    })
+    .then((gltf) => {
+      // ファイルを小さくするため法線を入れていないので、ここで作る
+      gltf.scene.traverse((o) => {
+        if (!o.isMesh) return;
+        if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
+        // 絵を貼る面と頂点色の面で頂点を共有している。絵の面に頂点色を掛けると色が重なって濁るので外す
+        for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m.map) m.vertexColors = false;
+      });
+      return (okanGltf = gltf);
+    })
+    .catch(() => {
+      okanLoading = null;
+      return null;
+    });
+  return okanLoading;
+}
+
+function findJoints(root) {
+  const arms = [];
+  let head = null;
+  const legs = [];
+  root.updateMatrixWorld(true);
+  root.traverse((o) => {
+    const n = o.name.toLowerCase();
+    if (/arm|腕/.test(n) && !/fore|hand|lower|前腕|手/.test(n)) arms.push(o);
+    else if (!head && /head|neck|頭|首/.test(n)) head = o;
+    else if (/leg|足/.test(n) && !/lower|foot|すね/.test(n)) legs.push(o);
+  });
+  const wx = (o) => new THREE.Vector3().setFromMatrixPosition(o.matrixWorld).x;
+  arms.sort((a, b) => wx(a) - wx(b));
+  legs.sort((a, b) => wx(a) - wx(b));
+  // 左右どちら側か（腕を上げる向き・足を出す順番に使う）
+  const side = (o) => Math.sign(wx(o)) || -1;
+  return { arms: arms.map((o) => ({ o, side: side(o) })), head, legs };
+}
+
+function okanModelBody(height) {
+  const body = okanClone(okanGltf.scene);
+  const box = new THREE.Box3().setFromObject(body);
+  const size = box.getSize(new THREE.Vector3());
+  const s = height / (size.y || 1);
+  body.scale.setScalar(s);
+  const c = box.getCenter(new THREE.Vector3());
+  body.position.set(-c.x * s, -box.min.y * s, -c.z * s);
+  const holder = new THREE.Group();
+  holder.add(body);
+  const j = findJoints(body);
+  const rest = (o) => o && { o, r: o.rotation.clone() };
+  const armRests = j.arms.map(({ o, side }) => ({ ...rest(o), side }));
+  const headRest = rest(j.head);
+  const legRests = j.legs.map(rest);
+  const baseY = body.position.y;
+
+  let mixer = null;
+  let waveAct = null;
+  let idleAct = null;
+  const clips = okanGltf.animations ?? [];
+  if (clips.length) {
+    mixer = new THREE.AnimationMixer(body);
+    const pick = (re) => clips.find((cl) => re.test(cl.name.toLowerCase()));
+    const w = pick(/wave|ふる|bye/);
+    const i = pick(/idle|待/);
+    if (w) waveAct = mixer.clipAction(w);
+    if (i) { idleAct = mixer.clipAction(i); idleAct.play(); }
+  }
+
+  // 喜ぶあいだは、ぴょんぴょん跳ねながら足を交互に前後させる。止めるときはなめらかに戻す
+  let cheer = 0;
+  let target = 0;
+  let clock = 0;
+  const hopH = height * OKAN_RIG.hop;
+  const step = (dt) => {
+    cheer += (target - cheer) * Math.min(1, dt * 8);
+    if (target) clock += dt;
+    const ph = clock * Math.PI * 2 * OKAN_RIG.hopHz;
+    body.position.y = baseY + cheer * hopH * Math.abs(Math.sin(ph));
+    legRests.forEach((l, k) => {
+      l.o.rotation.copy(l.r);
+      l.o.rotation.x += cheer * OKAN_RIG.kick * Math.sin(ph + (k ? Math.PI : 0));
+    });
+  };
+  // スタイルの tick は経過時間を渡してこないので、描くたびに自分で時計を進める
+  let last = performance.now();
+  let hooked = false;
+  body.traverse((o) => {
+    if (!o.isMesh || hooked) return;
+    hooked = true;
+    o.onBeforeRender = () => {
+      const now = performance.now();
+      const dt = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      mixer?.update(dt);
+      if (!waveAct && (target || cheer > 0.001)) step(dt);
+    };
+  });
+
+  let waving = false;
+  const setArms = (a) => {
+    if (waveAct) {
+      const on = a > 0.5;
+      if (on !== waving) {
+        waving = on;
+        if (on) waveAct.reset().fadeIn(0.2).play();
+        else waveAct.fadeOut(0.3);
+      }
+      return;
+    }
+    // 腕は両方とも外側へ上げる（左右で回す向きが逆）
+    for (const r of armRests) {
+      r.o.rotation.copy(r.r);
+      r.o.rotation[OKAN_RIG.armAxis] += r.side * a * OKAN_RIG.armUp;
+    }
+    if (headRest) {
+      headRest.o.rotation.copy(headRest.r);
+      headRest.o.rotation.z += a * OKAN_RIG.headTilt;
+    }
+    target = a > 0.5 ? 1 : 0;
+  };
+  return { holder, setArms };
+}
+
+// 切り抜きの立て看板のオカン。足もとが原点、+z を向く。setArms(0〜1) で腕を上げ下げできる。
+// models/okan.glb が読めていれば、切り抜きの代わりに立体を出す
+export function okanStandee(height = 1.2, opts = {}) {
+  const g = okanCutout(height, opts);
+  const toModel = () => {
+    if (!okanGltf) return;
+    const { holder, setArms } = okanModelBody(height * 0.86);
+    const cut = g.userData.cutout;
+    g.remove(cut);
+    cut.geometry.dispose();
+    cut.material.map.dispose();
+    cut.material.dispose();
+    g.add(holder);
+    g.userData.setArms = setArms;
+    setArms(g.userData.arms ?? 0);
+  };
+  if (okanGltf) toModel();
+  else okanLoading?.then(toModel);
+  return g;
+}
+
+function okanCutout(height, { say = '' } = {}) {
   const c = makeCanvas(256, 256);
   const ctx = c.getContext('2d');
   const map = tex(c);
@@ -353,7 +512,11 @@ export function okanStandee(height = 1.2, { say = 'やったー!!' } = {}) {
   const g = new THREE.Group();
   g.add(m);
   g.userData.ogimo = 'okan';
-  g.userData.setArms = draw;
+  g.userData.cutout = m;
+  g.userData.setArms = (a) => {
+    g.userData.arms = a;
+    draw(a);
+  };
   return g;
 }
 

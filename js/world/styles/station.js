@@ -2293,7 +2293,7 @@ function platform(kit, R, scene, f, anim) {
   g.add(train);
   let look = TRAIN_LOOKS[0];
 
-  // ホームで電車を待つオカン。電車が着いて扉が開くと（エレベーターの扉が開いたときも）両手を上げて「やったー!!」
+  // ホームで電車を待つオカン。電車が着いて扉が開くと（エレベーターの扉が開いたときも）手を上げてよろこぶ
   const okan = okanBoard(kit, 1.15);
   g.add(at(okan.group, -1.35, 0, 4.15, Math.PI));
   // ともくん さがし: かごの中からはホームドアのわき・発車標の上、乗り場からは駅名標の上・ポスターの下

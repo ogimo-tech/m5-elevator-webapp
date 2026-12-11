@@ -11,7 +11,7 @@ import { FakePanel } from './fakePanel.js';
 import { handshake, keepReconnecting } from './linkSession.js';
 import { actionForKey } from './keys.js';
 import { Indicator } from './world/indicator.js';
-import { drawOgimoLogo, drawTomo, drawTomoFamily, drawOkan } from './world/ogimo.js';
+import { drawOgimoLogo, drawTomo, drawTomoFamily, loadOkanModel } from './world/ogimo.js';
 import { SCENES, sceneById } from '../scenes/index.js';
 import { MAKERS, makerFor } from '../makers/index.js';
 
@@ -190,6 +190,7 @@ function setupStartScreen() {
   markScene(pick, settings.sceneId);
   setupMakerPick();
   setupCredit();
+  loadOkanModel();
 
   if (!bleSupported()) {
     $('connect').disabled = true;
@@ -285,27 +286,22 @@ function setupMakerPick() {
   requestAnimationFrame(step);
 }
 
-// はじめの画面の下の「つくったのは おぎもてっく」。ともくんを押すと跳ねて「できた！」、オカンが両手を上げて喜ぶ
+// はじめの画面の下の「つくったのは おぎもてっく」。ともくんを押すと跳ねて「できた！」、オカンもいっしょに跳ねる
 function setupCredit() {
   const logo = $('creditLogo').getContext('2d');
   drawOgimoLogo(logo, 180, 140, 130);
   const tomo = $('creditTomo');
   const tctx = tomo.getContext('2d');
   drawTomoFamily(tctx, 90, 140, 120);
-  const okan = $('creditOkan').getContext('2d');
-  const drawOkanArms = (arms) => {
-    okan.clearRect(0, 0, 150, 150);
-    drawOkan(okan, 75, 148, 144, { arms, say: arms > 0.5 ? 'やったー!!' : '' });
+  const okan = $('creditOkan');
+  const hop = (el) => {
+    el.classList.remove('hop');
+    void el.offsetWidth;
+    el.classList.add('hop');
   };
-  drawOkanArms(0);
-  let cheer = null;
   tomo.addEventListener('click', () => {
-    tomo.classList.remove('hop');
-    void tomo.offsetWidth;
-    tomo.classList.add('hop');
-    drawOkanArms(1);
-    clearTimeout(cheer);
-    cheer = setTimeout(() => drawOkanArms(0), 1600);
+    hop(tomo);
+    setTimeout(() => hop(okan), 150);
     ensureAudio();
     panelVoice.unlock();
     panelVoice.speak('できた！');

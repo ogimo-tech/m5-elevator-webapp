@@ -2401,7 +2401,7 @@ function deck(kit, floor) {
     return put(g, m, x, y + 0.1, 0.085);
   });
 
-  // てっぺんに着いて扉が開くと、切り抜きのオカンが片手を上げて手をふり「やったー!!」
+  // てっぺんに着いて扉が開くと、オカンが片手を上げて手をふる
   const okan = kit.ogimo.okanStandee(1.3);
   put(g, okan, -1.2, 0, 6.8, Math.PI);
   okan.userData.setArms(0);

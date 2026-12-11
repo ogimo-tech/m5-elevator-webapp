@@ -47,9 +47,9 @@
   #makerPick .badge { position: absolute; top: 6px; right: 6px; padding: 2px 8px; border-radius: 10px;
     background: #36560f; color: #d8efbf; font-size: 12px; font-weight: 700; }
   #credit { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 8px; flex-wrap: wrap; }
-  #credit canvas { height: 76px; width: auto; }
+  #credit canvas, #credit img { height: 76px; width: auto; }
   #creditTomo { cursor: pointer; }
-  #creditTomo.hop { animation: tomo-hop .6s ease-out; }
+  #creditTomo.hop, #creditOkan.hop { animation: tomo-hop .6s ease-out; }
   @keyframes tomo-hop { 0%, 100% { transform: translateY(0); } 35% { transform: translateY(-18px) scaleY(1.06); } 60% { transform: translateY(0) scaleY(.92); } }
   #credit .who { color: #c9d3df; font-size: 13px; line-height: 1.4; text-align: left; }
   #credit .who b { color: #b6f36a; font-size: 16px; }
@@ -128,7 +128,7 @@
       <canvas id="creditLogo" width="360" height="150" aria-label="OGIMOテック開発室"></canvas>
       <div class="who">つくったのは<br><b>おぎもてっく</b></div>
       <canvas id="creditTomo" width="180" height="150" aria-label="ともくん"></canvas>
-      <canvas id="creditOkan" width="150" height="150" aria-label="オカン"></canvas>
+      <img id="creditOkan" src="./img/okan.webp" alt="オカン">
     </div>
   </div>
 </div>

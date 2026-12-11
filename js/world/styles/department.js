@@ -3354,7 +3354,7 @@ function ogimoCubes(b, x, z) {
   T.batch(p, 'box', items, { rough: 0.4 });
 }
 
-// 7F オカン。扉が開くと 手を上げてふり「やったー!!」と よろこぶ。前は +z なので半回転させて置く
+// 7F オカン。扉が開くと 手を上げてふり よろこぶ。前は +z なので半回転させて置く
 function okanCheer(b, x, z) {
   const { T, g, kit } = b;
   const ok = kit.ogimo.okanStandee(1.3);
